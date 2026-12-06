@@ -7,7 +7,7 @@ Be My Agent Builder의 MCP Server(Git 소스 빌드)로 띄운다. 상태를 두
 """
 
 import os
-from typing import Annotated
+from typing import Annotated, Literal
 
 import uvicorn
 from pydantic import BaseModel, Field
@@ -33,8 +33,18 @@ class Cost(BaseModel):
     name: Annotated[str, Field(description="비용 이름. 사장님이 쓴 말 그대로의 글자. 예: 식재료, 월세, 광고비")]
     amount: Annotated[
         str,
-        Field(description="금액. 사장님이 쓴 표기 그대로의 글자. 예: 420, 420만, 4,200,000, 오백, 300~350, 매출의 40%, 주 90만, 0, 모름"),
+        Field(description="금액. 사장님이 쓴 표기 그대로의 글자. 예: 420, 420만, 4,200,000, 오백, 300~350, 매출의 40%, 주 90만, 재료 300 + 200, 0, 모름"),
     ]
+    kind: Annotated[
+        Literal["monthly", "one_time", "loan_principal", "deposit", "owner_pay"],
+        Field(description=(
+            "돈의 성격. monthly는 달마다 나가는 비용(기본값이고 대출이자와 직원 월급도 여기에 해당), "
+            "one_time은 한 번에 낸 큰돈(인테리어, 장비, 권리금)으로 years 기간에 맞춰 달마다 나눠 계산, "
+            "loan_principal은 대출 원금 상환으로 손익 비용에서 빠지고 통장 기준에만 들어감, "
+            "deposit은 보증금처럼 돌려받는 돈, owner_pay는 사장님이 가져가는 월급으로 둘 다 비용에서 빠짐."
+        )),
+    ] = "monthly"
+    years: Annotated[str, Field(description="one_time 돈을 쓸 기간. 사장님이 쓴 표기 그대로의 글자. 예: 5년, 3년 반, 60개월. 모르면 빈 글자.")] = ""
 
 
 @server.tool(
@@ -44,8 +54,10 @@ class Cost(BaseModel):
         "지난달 매출과 비용(또는 사장님이 말한 한 달 남는 돈)과 일한 시간으로, 사장님 시간 값을 넣기 전과 후에 "
         "실제로 남는 돈과 사장님 실제 시급을 계산하고, 빠졌을 수 있는 비용을 묻는 결과 글을 돌려줘요. "
         "detail이 true면 원인, 최저시급만큼 남기는 방법(역산), 이번 달 점검, 항목 표, 가정 안내까지 담아요. "
+        "thorough가 true면 순이익 항목 전체 점검표, 손익 기준과 통장 기준, 매출이 어디로 가는지 보여 주는 막대 표까지 담아요. "
+        "동업 몫(my_share)과 가족이 월급 없이 일한 시간(family_hours)도 계산에 넣어요. "
         "사장님이 매출, 남는 돈, 비용, 일한 시간 중 숫자를 말했을 때 쓰는 도구예요. "
-        "800, 480만, 천오백, 4500~5000, 하루 40만, 매출의 40% 같은 표기를 그대로 읽어요."
+        "800, 480만, 천오백, 4500~5000, 하루 40만, 매출의 40%, 카드 900 + 현금 300, 적자 200 같은 표기를 그대로 읽어요."
     ),
     annotations=READ_ONLY,
 )
@@ -59,7 +71,10 @@ def calculate_profit(
     vat: Annotated[str, Field(description="매출의 부가세 포함 여부: 포함, 별도, 모름")] = "모름",
     detail: Annotated[bool, Field(description="자세한 결과(원인, 역산, 점검, 항목 표, 가정 안내)를 함께 담을지 여부. 사장님이 「자세히」, 「표」, 「왜」, 「어떻게 하면」처럼 요청한 경우 true. 기본 false.")] = False,
     costs_confirmed: Annotated[bool, Field(description="사장님이 「다 말했어요」, 「그게 다예요」, 「더 없어요」처럼 비용을 다 말했다고 한 경우 true이고, 이때는 빠진 비용 질문을 생략해요. 기본 false.")] = False,
-    net_profit: Annotated[str, Field(description="사장님이 「남아요」, 「순수익」, 「가져가요」처럼 직접 말한 한 달 남는 돈. 표기 그대로의 글자. 예: 150, 월평균 150, 300-400만원. 이때 costs는 그 남는 돈에서 아직 빠지지 않은 비용이에요. 없으면 빈 글자.")] = "",
+    net_profit: Annotated[str, Field(description="사장님이 「남아요」, 「순수익」, 「가져가요」처럼 직접 말한 한 달 남는 돈. 표기 그대로의 글자. 예: 150, 월평균 150, 300-400만원, 적자 200, 마이너스 200. 이때 costs는 그 남는 돈에서 아직 빠지지 않은 비용이에요. 없으면 빈 글자.")] = "",
+    my_share: Annotated[str, Field(description="동업일 때 사장님 몫. 표기 그대로의 글자. 예: 5:5, 6대4, 40%, 절반. 동업이 아니면 빈 글자이고, 사장님이 동업이 아니라고 했으면 없음.")] = "",
+    family_hours: Annotated[str, Field(description="가족이 월급 없이 같이 일한 시간. 표기 그대로의 글자. 예: 와이프 하루 11시간 26일, 주6일 8시간씩. 사장님 시간은 hours에 따로 있어요. 없으면 빈 글자이고, 사장님이 없다고 했으면 없음.")] = "",
+    thorough: Annotated[bool, Field(description="꼼꼼 점검 결과(순이익 항목 점검표, 손익·통장 기준, 막대 표, 원인과 역산)를 담을지 여부. 사장님이 「꼼꼼히」, 「항목별로 다」처럼 요청한 경우 true. 기본 false.")] = False,
 ) -> str:
     res = calc.calculate(
         business_type=business_type or None,
@@ -72,6 +87,9 @@ def calculate_profit(
         detail=detail,
         costs_confirmed=costs_confirmed,
         net_profit=net_profit or None,
+        my_share=my_share or None,
+        family_hours=family_hours or None,
+        thorough=thorough,
     )
     return res["result_text"]
 

@@ -128,7 +128,20 @@ ITEM_ALIASES: dict[str, tuple[str, ...]] = {
     "부가세 낼 몫": ("부가세", "부가가치세"),
     "종합소득세·건보료·국민연금 낼 몫": ("소득세", "종소세", "건보", "건강보험", "국민연금", "연금", "지방세"),
     "대출이자·보험·인터넷 같은 고정비": ("이자", "대출", "보험", "인터넷", "통신", "보안", "세스코", "방역", "캡스"),
+    "세무 기장료": ("기장", "세무사", "세무", "회계"),
 }
+
+# 비용의 성격(costs의 kind). monthly만 달마다 나가는 비용으로 더하고, 나머지는 따로 다룬다(결정로그 17번).
+KINDS = ("monthly", "one_time", "loan_principal", "deposit", "owner_pay")
+# 남는 돈의 적자 표기: 앞에 붙은 빼기 부호(범위의 「300-400」은 아님)와 적자 낱말
+NEG_SIGN = r"(?<![0-9.])[-−](?=\s*[0-9일이삼사오육륙칠팔구십백천])"
+NEG_WORDS = ("마이너스", "적자", "손해", "손실", "까먹", "모자라")
+NEG_STRIP = r"(마이너스|적자|손해|손실|까먹었|까먹|모자라)(났어요|났어|났고|났음|봤어요|봤어|었어요|어요|예요|이에요|에요|요|임|입니다)?"
+NONE_WORDS = ("없음", "없어", "없다", "아니", "혼자", "단독", "안 함", "안함")
+BAR_PCT = 5  # 꼼꼼 막대 한 칸 = 매출의 5%
+TAX_ITEM = "세무 기장료"
+FIXED_ITEM = "대출이자·보험·인터넷 같은 고정비"
+THOROUGH_OFFER = "세금·보험·대출 원금·한 번에 낸 돈까지 항목별로 따져 보려면 「꼼꼼히」라고 해 주세요."
 
 # 현장 글 댓글이 많이 짚은 빠진 비용(2026-12-05 아프니까 사장이다 29개 글). 짚은 횟수 순.
 STAFF_ITEM = "직원 4대보험·퇴직금 적립"
@@ -335,7 +348,7 @@ def read_amount(value, pick: str = "low") -> dict:
     """
     r = {"state": "invalid", "amount": None, "approx": False, "unitless": False, "period": "month",
          "ranged": False, "low": None, "high": None, "percent": None, "raw": "", "picked": "",
-         "weekday": None, "weekend": None}
+         "weekday": None, "weekend": None, "parts": None}
     if value is None:
         r["state"] = "unknown"
         return r
@@ -388,6 +401,22 @@ def read_amount(value, pick: str = "low") -> dict:
     t = re.sub(r"^일(?=[0-9])", "", t)
     r["period"] = period
     t = _clean(t)
+    # 「카드 900 + 현금 300」, 「본점 1200 + 2호점 600」처럼 + 로 이은 숫자는 더한다(산수는 도구가 한다)
+    if "+" in t and not re.search(r"(%|퍼센트|프로|퍼)", t):
+        got_parts = []
+        for p in [p for p in t.split("+") if p]:
+            p = re.sub(r"^[0-9]+(?:호점|호|층|번|점)", "", p)
+            p = re.sub(r"^[^0-9일이삼사오육륙칠팔구십백천만억.]+", "", p)
+            g = _read_number_or_range(p, pick)
+            if g is None:
+                return r
+            got_parts.append(g)
+        with_unit = [bool(re.search("[만억]", g[1])) for g in got_parts]
+        vals = [g[0] * 10_000 if (any(with_unit) and not u and g[0] < 10_000) else g[0] for g, u in zip(got_parts, with_unit)]
+        total = sum(vals, Fraction(0))
+        r.update(state="zero" if total == 0 else "ok", amount=total, low=total, high=total, parts=vals,
+                 picked=" + ".join(g[1] for g in got_parts), unitless=not explicit_won and not any(with_unit))
+        return r
     # 퍼센트(매출의 40%, 40프로, 25-28프로)
     m = re.search(r"([0-9.]+(?:(?:~|∼|〜|-)[0-9.]+)?)(?:%|퍼센트|프로|퍼)", t)
     if m:
@@ -593,6 +622,200 @@ def input_template(industry: str | None, sales: str = "", hours: str = "", given
     return "\n".join(lines)
 
 
+def read_months(value) -> Fraction | None:
+    """한 번에 낸 돈을 나눌 기간(5년, 3년 반, 60개월, 오 년, 5)을 달 수로 읽는다. 숫자만 있으면 30 이하는 연, 넘으면 달."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        v = Fraction(str(value))
+        return (v * 12 if v <= 30 else v) if v > 0 else None
+    t = str(value).replace(" ", "").replace(",", "")
+    t = re.sub(r"(약|정도|쯤|대략|사용|쓸|예정|동안|이상|생각)", "", t)
+    m = re.search(r"([0-9.일이삼사오육륙칠팔구십]+)(개월|달)", t)
+    if m:
+        v = korean_number(m.group(1))
+        return v if v and v > 0 else None
+    m = re.search(r"([0-9.일이삼사오육륙칠팔구십]+)년(반)?", t)
+    if m:
+        v = korean_number(m.group(1))
+        return (v + (Fraction(1, 2) if m.group(2) else 0)) * 12 if v and v > 0 else None
+    v = korean_number(t)
+    return (v * 12 if v <= 30 else v) if v and v > 0 else None
+
+
+def read_share(value) -> dict:
+    """동업일 때 사장님 몫(5:5, 6대4, 50%, 절반, 1/3, 3분의 1). share는 0보다 크고 1보다 작은 Fraction.
+    front: 「6:4」처럼 앞뒤가 달라 앞쪽을 사장님 몫으로 봤는지. none: 동업이 아니라고 했는지. bad: 읽지 못했는지."""
+    r = {"share": None, "desc": "", "front": False, "none": False, "bad": False, "raw": ""}
+    if value is None or isinstance(value, bool):
+        return r
+    s = str(value).replace(" ", "")
+    r["raw"] = str(value).strip()
+    if s == "":
+        return r
+    if s in ("0", "0%", "100%", "1") or any(w in s for w in NONE_WORDS):
+        r["none"] = True
+        return r
+    sh = None
+    m = re.search(rf"({NUM})(?::|대|對)({NUM})", s)
+    if m and Fraction(m.group(1)) > 0 and Fraction(m.group(2)) > 0:
+        a, b = Fraction(m.group(1)), Fraction(m.group(2))
+        sh = a / (a + b)
+        r["front"] = a != b
+        r["desc"] = f"{m.group(1)}:{m.group(2)}, {dec_str(sh * 100)}%"
+    else:
+        m = re.search(rf"({NUM})(?:%|퍼센트|프로|퍼)", s)
+        m2 = re.search(r"([0-9]+)/([0-9]+)", s)
+        m3 = re.search(r"([0-9일이삼사오육칠팔구십]+)분의([0-9일이삼사오육칠팔구십]+)", s)
+        if m:
+            sh = Fraction(m.group(1)) / 100
+        elif m2 and int(m2.group(2)) > 0:
+            sh = Fraction(int(m2.group(1)), int(m2.group(2)))
+        elif m3:
+            den, num = korean_number(m3.group(1)), korean_number(m3.group(2))
+            sh = num / den if den and num else None
+        elif any(w in s for w in ("절반", "반반")) or s in ("반", "반씩", "반이요", "반이에요"):
+            sh = Fraction(1, 2)
+        if sh is not None:
+            r["desc"] = f"{dec_str(sh * 100)}%"
+    if sh is None or not (0 < sh < 1):
+        r["bad"] = True
+        return r
+    r["share"] = sh
+    return r
+
+
+def split_negative(value):
+    """남는 돈의 적자 표기(-200, 마이너스 200, 200 적자, 적자 200만)를 떼어 낸다. 돌려주는 값: (적자인지, 뗀 값)."""
+    if value is None or isinstance(value, bool):
+        return False, value
+    if isinstance(value, (int, float)):
+        return value < 0, (-value if value < 0 else value)
+    s = str(value)
+    if not (re.search(NEG_SIGN, s) or any(w in s for w in NEG_WORDS)):
+        return False, value
+    return True, re.sub(NEG_STRIP, "", re.sub(NEG_SIGN, "", s))
+
+
+def won_signed(n: int) -> str:
+    return won(n) if n >= 0 else "-" + won(-n)
+
+
+def bar_table(sales_won: int, cost_rows: list, extra_rows: list, final_label: str, final_amount: int) -> list[str]:
+    """꼼꼼 막대: 매출이 어디로 가는지. 큰 비용 4개와 그 밖 비용, 시간 값 같은 몫, 마지막에 남는 돈. 합계는 매출과 같다."""
+    rows = sorted([row for row in cost_rows if row[1] > 0], key=lambda row: (-row[1], row[2]))
+    data = [(n, a) for n, a, _ in rows[:4]]
+    if rows[4:]:
+        data.append((f"그 밖 비용 {len(rows[4:])}개", sum(a for _, a, _ in rows[4:])))
+    data += [(n, a) for n, a in extra_rows if a > 0]
+    data.append((final_label, final_amount))
+    out = [f"**매출 {won(sales_won)}이 어디로 가나** (막대 한 칸 = 매출의 {BAR_PCT}%)", "",
+           "| 항목 | 매출 대비 | 금액 | 막대 |", "|---|---:|---:|---|"]
+    for label, amount in data:
+        cells = max(1, rhu(Fraction(amount * 100, sales_won * BAR_PCT))) if amount > 0 else 0
+        bar = ("█" * min(cells, 20) + ("…" if cells > 20 else "")) if amount > 0 else ("모자라요" if amount < 0 else "")
+        out.append(f"| {label} | {pct(amount, sales_won)}% | {won_signed(amount)} | {bar} |")
+    return out
+
+
+def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, monthly_rows, h, fam, share_rd,
+                       one_time_rows, one_time_none, principal_rows, principal_none, confirmed) -> tuple[list[str], int, int]:
+    """꼼꼼 점검표. monthly_rows: [(이름, 금액 또는 None)]. 돌려주는 값: (줄, 빈칸 수, 모름 수).
+    「다 말했어요」(confirmed)면 빈칸은 없는 것으로 본다."""
+    items = list(CHECKLISTS.get(industry or "") or DEFAULT_CHECKLIST)
+    if industry == "동네 가게·카페·음식점" and delivery:
+        items.append(DELIVERY_ITEM)
+    if staff:
+        items.append(STAFF_ITEM)
+    items += [TAX_ITEM, FIXED_ITEM]
+    if (vat or "").strip() != "별도":
+        items.append("부가세 낼 몫")
+    items.append("종합소득세·건보료·국민연금 낼 몫")
+    assigned: dict[str, list] = {it: [] for it in items}
+    others = []
+    for name, amount in monthly_rows:
+        for it in items:
+            if _is_given(it, [name.replace(" ", "")]):
+                assigned[it].append((name, amount))
+                break
+        else:
+            others.append((name, amount))
+    blanks = unknowns = 0
+    lines = ["```", "[꼼꼼 점검표]  [v] 채움  [?] 모름  [ ] 빈칸"]
+    vat_s = (vat or "").strip() or "모름"
+    if sales_won is not None:
+        lines.append(f"[v] 매출: {won(sales_won)} (부가세 {vat_s})")
+    elif net_won is not None:
+        lines.append(f"[ ] 매출: (남는 돈 {won_signed(net_won)}만 말씀하셨어요)")
+        blanks += 1
+    else:
+        lines.append("[ ] 매출:")
+        blanks += 1
+
+    def say(rows):
+        return ", ".join(f"{n} {won(a)}" if isinstance(a, int) else (f"{n} {a}" if a else f"{n} 모름") for n, a in rows)
+
+    def row(label, filled_text, state):
+        nonlocal blanks, unknowns
+        if state == "v":
+            lines.append(f"[v] {label}: {filled_text}")
+        elif state == "?":
+            unknowns += 1
+            lines.append(f"[?] {label}: {filled_text}")
+        elif confirmed:
+            lines.append(f"[v] {label}: 없는 것으로 봄")
+        else:
+            blanks += 1
+            lines.append(f"[ ] {label}:")
+
+    for it in items:
+        got = assigned[it]
+        if not got:
+            row(it, "", " ")
+        elif all(a is None for _, a in got):
+            row(it, say(got), "?")
+        else:
+            row(it, say(got), "v")
+    if others:
+        lines.append(f"[v] 그 밖 비용: {say(others)}")
+    if principal_rows:
+        row("대출 원금 상환", say(principal_rows), "v" if any(a is not None for _, a in principal_rows) else "?")
+    else:
+        row("대출 원금 상환", "없음", "v" if principal_none else " ")
+    if one_time_rows:
+        texts, pending = [], False
+        for n, total, months in one_time_rows:
+            if total is None:
+                texts.append(f"{n} 금액 모름")
+                pending = True
+            elif months is None:
+                texts.append(f"{n} {won(total)}(쓸 기간 모름)")
+                pending = True
+            else:
+                texts.append(f"{n} {won(total)} ÷ {dec_str(months)}달")
+        row("한 번에 낸 돈(인테리어·장비·권리금)", ", ".join(texts), "?" if pending else "v")
+    else:
+        row("한 번에 낸 돈(인테리어·장비·권리금)", "없음", "v" if one_time_none else " ")
+    if h is not None:
+        row("사장님 일한 시간", f"{dec_str(h)}시간", "v")
+    else:  # 시간은 비용이 아니라 「다 말했어요」여도 빈칸으로 남는다
+        blanks += 1
+        lines.append("[ ] 사장님 일한 시간:")
+    fh, fam_none = fam
+    if fh is not None:
+        row("가족이 월급 없이 일한 시간", f"{dec_str(fh)}시간", "v")
+    else:
+        row("가족이 월급 없이 일한 시간", "없음", "v" if fam_none else " ")
+    if share_rd["share"] is not None:
+        row("동업이면 사장님 몫", share_rd["desc"], "v")
+    else:
+        row("동업이면 사장님 몫", "동업 아님", "v" if share_rd["none"] else " ")
+    lines.append("```")
+    if blanks and not confirmed:
+        lines.append("빈칸은 금액으로 이어서 말해 주세요. 없으면 0, 모르면 「모름」이라고 해 주세요. 다 채웠으면 「다 말했어요」라고 해 주세요.")
+    return lines, blanks, unknowns
+
+
 def calculate(
     business_type,
     sales,
@@ -605,14 +828,29 @@ def calculate(
     costs_confirmed: bool = False,
     is_example: bool = False,
     net_profit=None,
+    my_share=None,
+    family_hours=None,
+    thorough: bool = False,
 ) -> dict:
     """손익, 실제 시급, 역산을 계산해 결과 글(result_text)과 숫자(data)를 돌려준다.
 
     모드: 매출만 있으면 normal, 매출과 남는 돈이 있으면 implied(비용 = 매출 - 남는 돈),
     매출 없이 남는 돈만 있으면 net. 남는 돈이 있으면 costs는 그 남는 돈에서 더 뺄 비용으로 본다.
+    costs의 kind: monthly(달마다 나가는 비용, 기본), one_time(한 번에 낸 돈, years로 달마다 나눔),
+    loan_principal(대출 원금 상환, 손익에서 빼고 통장 기준에만 넣음), deposit(보증금, 넣지 않음),
+    owner_pay(사장님이 가져가는 돈, 넣지 않음).
+    my_share: 동업일 때 사장님 몫. family_hours: 가족이 월급 없이 일한 시간.
+    thorough: 꼼꼼 점검(순이익 항목 점검표, 손익·통장 기준, 매출이 어디로 가는지 막대, 원인·역산).
     """
-    costs = costs or []
-    cost_names_all = [str((c or {}).get("name") or "").strip() for c in costs]
+    costs = [c or {} for c in (costs or [])]
+    if is_example:
+        thorough = False
+
+    def kind_of(c):
+        k = str(c.get("kind") or "monthly").strip()
+        return k if k in KINDS else "monthly"
+
+    cost_names_all = [str(c.get("name") or "").strip() for c in costs]
     industry = match_industry(business_type)
     if industry is None and any(any(w in n for w in DELIVERY_WORDS) for n in cost_names_all):
         industry = "동네 가게·카페·음식점"
@@ -621,13 +859,21 @@ def calculate(
     notes: list[str] = []  # 「약」 안내(자세히에서만)
     reads: list[str] = []  # 숫자를 어떻게 읽었는지(짧은 답에도)
     man_items: list[str] = []
+    mixed_items: list[str] = []  # 매출은 원 단위인데 「만」 없이 적은 작은 비용을 만 원으로 읽은 것
 
     hr = read_hours(hours)
     h = hr["h"]
     state = {"days": hr["days"], "default_days": hr["default_days"]}
+    fr = read_hours(family_hours)
+    fh = fr["h"]
+    fam_text = "" if family_hours is None else str(family_hours).strip()
+    fam_none = fh is None and fam_text != "" and (fam_text in ("0", "0시간") or any(w in fam_text for w in NONE_WORDS))
+    share_rd = read_share(my_share)
+    share = share_rd["share"]
 
+    net_neg, net_value = split_negative(net_profit)
     s_rd = read_amount(sales, "low")
-    n_rd = read_amount(net_profit, "low")
+    n_rd = read_amount(net_value, "low")
     sales_ok = (s_rd["state"] == "split") or (s_rd["state"] == "ok" and s_rd["amount"] > 0)
     net_ok = n_rd["state"] in ("ok", "zero", "split")
     context_man = False
@@ -639,25 +885,36 @@ def calculate(
                 vals = [rd["weekday"], rd["weekend"]] if rd["state"] == "split" else [rd["amount"]]
                 if all(v < 100_000 for v in vals):
                     context_man = True
+    ctx = {"base": None}  # 매출(또는 남는 돈) 원 단위. 「만」 없는 작은 비용을 만 원으로 읽을지 볼 때 쓴다
+    if n_rd["state"] == "pct":
+        reads.append(f"남는 돈 {dec_str(n_rd['percent'])}%처럼 비율로 말한 남는 돈은 계산에 쓰지 않았어요. "
+                     "한 달에 남는 금액(예: 월 600 남아요)이나 비용 금액을 알려 주세요.")
 
     def month_amount(rd: dict, label: str, is_sales: bool) -> int:
         """만 규칙과 기간 환산을 해서 한 달 원 단위 정수로."""
         limit = 100_000 if is_sales else 10_000
+        flag = {"mixed": False}
 
         def man(v):
-            return v * 10_000 if (rd["unitless"] and v < limit and (is_sales or context_man)) else v
+            if rd["unitless"] and v < limit and (is_sales or context_man):
+                return v * 10_000
+            # 매출은 원 단위로 적고 비용은 「월세 100」처럼 「만」 없이 적었을 때, 만 원으로 읽어도 매출을 넘지 않으면 만 원으로 읽는다
+            if not is_sales and rd["unitless"] and v < 10_000 and ctx["base"] and v * 10_000 <= ctx["base"]:
+                flag["mixed"] = True
+                return v * 10_000
+            return v
 
         if rd["state"] == "split":
             wd, we = man(rd["weekday"]), man(rd["weekend"])
             if wd != rd["weekday"] or we != rd["weekend"]:
-                man_items.append(f"{label} {rd['picked']}")
+                (mixed_items if flag["mixed"] else man_items).append(f"{label} {rd['picked']}")
             amt = rhu((wd * 5 + we * 2) * WEEKS_PER_MONTH)
             reads.append(f"{josa(label, '은', '는')} 평일 하루 {won(rhu(wd))} × 5일, 주말 하루 {won(rhu(we))} × 2일을 한 주로 보고 "
                          f"4.345주를 곱해 {won(amt)}으로 계산했어요.")
             return amt
         v = man(rd["amount"])
         if v != rd["amount"]:
-            man_items.append(f"{label} {rd['picked']}")
+            (mixed_items if flag["mixed"] else man_items).append(f"{label} {rd['picked']}")
         tag = ""
         if rd["ranged"]:
             tag = "(범위 중 " + ("낮은" if rd["amount"] == rd["low"] else "높은") + " 쪽)"
@@ -679,19 +936,28 @@ def calculate(
             return amt
         if tag:
             reads.append(f"{topic} 범위 중 " + ("낮은" if rd["amount"] == rd["low"] else "높은") + f" 쪽인 {won(rhu(v))}으로 계산했어요.")
+        if rd.get("parts") and len(rd["parts"]) > 1 and rd["amount"]:
+            factor = Fraction(v) / rd["amount"]
+            reads.append(f"{topic} {' + '.join(won(rhu(p * factor)) for p in rd['parts'])} = {won(rhu(v))}으로 계산했어요.")
         return rhu(v)
 
     if not sales_ok and not net_ok:
         given = [
-            (str((c or {}).get("name") or "").strip(),
-             "" if (c or {}).get("amount") is None else str(c.get("amount")).strip())
-            for c in costs if str((c or {}).get("name") or "").strip()
+            (str(c.get("name") or "").strip(), "" if c.get("amount") is None else str(c.get("amount")).strip())
+            for c in costs if str(c.get("name") or "").strip()
         ]
-        text = (
-            "지난달 매출을 숫자로 알려 주시면 바로 계산해요. 예: 매출 480만원\n"
-            "한 달에 남는 돈과 일한 시간만 알려 주셔도 사장님 실제 시급은 바로 계산해요. 예: 월 150 남아요, 주6일 10시간씩\n\n"
-            + input_template(industry, given=given)
-        )
+        head = "".join(line + "\n" for line in reads)
+        if thorough:
+            ck, _, _ = thorough_checklist(industry, delivery, False, vat, None, None, given, h, (fh, fam_none), share_rd,
+                                          [], False, [], False, False)
+            text = head + ("꼼꼼히 따져 볼게요. 아래 점검표에서 아는 칸을 채워 이어서 말해 주세요. "
+                           "없으면 0, 모르면 「모름」이라고 해 주세요.\n\n") + "\n".join(ck[:-1] if ck[-1].startswith("빈칸은") else ck)
+        else:
+            text = head + (
+                "지난달 매출을 숫자로 알려 주시면 바로 계산해요. 예: 매출 480만원\n"
+                "한 달에 남는 돈과 일한 시간만 알려 주셔도 사장님 실제 시급은 바로 계산해요. 예: 월 150 남아요, 주6일 10시간씩\n\n"
+                + input_template(industry, given=given)
+            )
         return {"status": "need_input", "missing": ["매출"], "result_text": text}
 
     sales_won = month_amount(s_rd, "매출", True) if sales_ok else None
@@ -700,40 +966,88 @@ def calculate(
     if sales_won is not None and sales_won <= 0:
         sales_won = None
     net_won = month_amount(n_rd, "남는 돈", True) if net_ok else None
+    if net_won and net_neg:
+        net_won = -net_won
+        reads.append(f"남는 돈은 적자로 보고 {won_signed(net_won)}으로 계산했어요.")
     if sales_won is None and net_won is None:
         return {"status": "need_input", "missing": ["매출"],
                 "result_text": "지난달 매출을 숫자로 알려 주시면 바로 계산해요. 예: 매출 480만원\n\n" + input_template(industry)}
     mode = "net" if sales_won is None else ("implied" if net_won is not None else "normal")
+    ctx["base"] = sales_won if sales_won else (abs(net_won) if net_won else None)
 
-    cash_rows: list = []  # (이름, 금액, 입력 순서)
+    cash_rows: list = []  # (이름, 금액, 입력 순서): 달마다 나가는 비용과 한 번에 낸 돈 나눔
+    monthly_rows: list = []  # (이름, 금액 또는 None): 달마다 나가는 비용만
     unknown: list[str] = []
+    one_time_rows: list = []  # (이름, 총액 또는 None, 달 수 또는 None)
+    one_time_none = False
+    amortized_sum = 0
+    principal_rows: list = []  # (이름, 금액 또는 None)
+    principal_none = False
+    principal_sum = 0
+    deposit_rows: list = []
+    owner_rows: list = []
     for i, c in enumerate(costs):
-        c = c or {}
         name = str(c.get("name") or "").strip() or f"기타 {i + 1}"
-        if name.replace(" ", "") in ("내시간값", "내인건비", "사장님시간"):
+        kind = kind_of(c)
+        if kind == "monthly" and name.replace(" ", "") in ("내시간값", "내인건비", "사장님시간"):
             # 비용 목록에 적은 내 시간 값은 합계 금액으로 본다(시간·합계를 따로 주면 그쪽이 먼저)
             if time_value_total is None and hours is None:
                 time_value_total = c.get("amount")
             continue
         rd = read_amount(c.get("amount"), "high")
+        if kind == "one_time":
+            if rd["state"] == "zero":
+                one_time_none = True
+                continue
+            total = month_amount(dict(rd, period="month"), name, False) if rd["state"] == "ok" else None
+            months = read_months(c.get("years")) if total is not None else None
+            if total is not None and months:
+                monthly = rhu(Fraction(total) / months)
+                cash_rows.append((f"{name} 나눔", monthly, i))
+                amortized_sum += monthly
+                span = f"{dec_str(months / 12)}년({dec_str(months)}달)" if months % 12 == 0 else f"{dec_str(months)}달"
+                reads.append(f"{name} {won(total)}은 {span}으로 나눠 한 달 {won(monthly)}을 비용에 넣었어요. "
+                             "이번 달 통장에서 나간 돈은 아니에요.")
+            one_time_rows.append((name, total, months))
+            continue
+        if kind == "loan_principal":
+            if rd["state"] == "zero":
+                principal_none = True
+            elif rd["state"] in ("ok", "split"):
+                amt = month_amount(rd, name, False)
+                principal_rows.append((name, amt))
+                principal_sum += amt
+            else:
+                principal_rows.append((name, None))
+            continue
+        if kind in ("deposit", "owner_pay"):
+            amt = month_amount(dict(rd, period="month") if kind == "deposit" else rd, name, False) if rd["state"] == "ok" else None
+            (deposit_rows if kind == "deposit" else owner_rows).append((name, amt))
+            continue
         if rd["state"] == "zero":
             cash_rows.append((name, 0, i))
+            monthly_rows.append((name, 0))
         elif rd["state"] in ("ok", "split"):
-            cash_rows.append((name, month_amount(rd, name, False), i))
+            amt = month_amount(rd, name, False)
+            cash_rows.append((name, amt, i))
+            monthly_rows.append((name, amt))
             if rd["approx"]:
                 notes.append(f"{name}에 「약」이 있어, 적힌 숫자로 계산했어요.")
         elif rd["state"] == "pct" and sales_won:
             amt = rhu(Fraction(sales_won) * rd["percent"] / 100)
             cash_rows.append((name, amt, i))
+            monthly_rows.append((name, amt))
             side = "(범위 중 높은 쪽)" if rd["ranged"] else ""
             reads.append(f"{name} {dec_str(rd['percent'])}%{side}는 매출의 {dec_str(rd['percent'])}%인 {won(amt)}으로 계산했어요.")
         elif rd["state"] == "pct":
             unknown.append(name)
+            monthly_rows.append((name, None))
             reads.append(f"{name} {dec_str(rd['percent'])}%는 매출을 몰라 계산하지 못했어요.")
         else:
             unknown.append(name)
+            monthly_rows.append((name, None))
 
-    # 내 시간 값
+    # 내 시간 값과 가족 시간 값
     time_value = None
     rate_used = None
     used_default_rate = False
@@ -750,6 +1064,15 @@ def calculate(
             rate_used = MIN_WAGE_2026
             used_default_rate = True
         time_value = rhu(h * rate_used)
+    family_tv = None
+    fam_rate = None
+    if fh is not None and time_value is not None:
+        fam_rate = rate_used if rate_used is not None else MIN_WAGE_2026
+        family_tv = rhu(fh * fam_rate)
+        if fr["how"]:
+            reads.append(f"가족 시간은 {fr['how']} = {dec_str(fh)}시간으로 계산했어요.")
+    elif fh is not None:
+        reads.append("가족 시간은 사장님 일한 시간을 알면 같이 계산해요.")
 
     if mode == "implied":
         rows_for_cash = [(IMPLIED_COST, max(sales_won - net_won, 0), -2)] + cash_rows
@@ -758,12 +1081,19 @@ def calculate(
     cash_sum = sum(a for _, a, _ in rows_for_cash)
     before = (net_won - cash_sum) if mode == "net" else (sales_won - cash_sum)
     before_p = pct(before, sales_won) if sales_won else None
-    after = before - time_value if time_value is not None else None
+    my_before = rhu(Fraction(before) * share) if share is not None else before
+    time_all = time_value + (family_tv or 0) if time_value is not None else None
+    after = my_before - time_all if time_all is not None else None
     after_p = pct(after, sales_won) if (after is not None and sales_won) else None
+    if share_rd["front"]:
+        reads.append(f"동업 몫 「{share_rd['raw']}」에서 앞쪽 {dec_str(share * 100)}%를 사장님 몫으로 봤어요. "
+                     "다르면 「내 몫 40%」처럼 알려 주세요.")
+    if share_rd["bad"]:
+        reads.append(f"동업 몫을 읽지 못해(「{share_rd['raw']}」) 가게 전체 기준으로 계산했어요. 「내 몫 50%」처럼 알려 주세요.")
 
-    # 판정 보류: 비용이 없거나 주요 비용이 빠졌거나 금액을 모를 때(normal 모드)
+    # 판정 보류: 비용이 없거나 주요 비용이 빠졌거나 금액을 모르거나, 한 번에 낸 돈을 나눌 기간을 모를 때(normal 모드)
     hold_reason = ""
-    known_names = [n.replace(" ", "") for n, _, _ in cash_rows]
+    known_names = [n.replace(" ", "") for n, a in monthly_rows if a is not None]
     unknown_names = [n.replace(" ", "") for n in unknown]
     no_costs = mode == "normal" and not is_example and not cash_rows and not unknown
     if mode == "normal" and not is_example and not no_costs:
@@ -772,10 +1102,12 @@ def calculate(
         else:
             groups = REQUIRED.get(industry or "")
             missing_labels: list[str] = []
+            missing_groups: list[str] = []
             unknown_only = False
             if groups is None:
                 if not any(_in_group(g, known_names) for g, _ in UNKNOWN_INDUSTRY_GROUPS):
                     missing_labels = [label for _, label in UNKNOWN_INDUSTRY_GROUPS]
+                    missing_groups = [g for g, _ in UNKNOWN_INDUSTRY_GROUPS]
                     unknown_only = any(_in_group(g, unknown_names) for g, _ in UNKNOWN_INDUSTRY_GROUPS)
             else:
                 groups = list(groups)
@@ -784,11 +1116,32 @@ def calculate(
                 for g, label in groups:
                     if not _in_group(g, known_names):
                         missing_labels.append(label)
+                        missing_groups.append(g)
                         if _in_group(g, unknown_names):
                             unknown_only = True
             if missing_labels:
                 tail = "빠져 있거나 금액을 몰라" if unknown_only else "빠져 있어"
                 hold_reason = f"주요 비용({', '.join(missing_labels)})이 {tail} 양호·적자 판정은 미뤘어요."
+            extras: list[str] = []
+            extra_unknown = [n for n in unknown if not any(_in_group(g, [n.replace(" ", "")]) for g in missing_groups)]
+            if extra_unknown:
+                extras.append(f"금액을 모르는 비용({', '.join(extra_unknown)})")
+            pending = [n for n, total, months in one_time_rows if total is None or not months]
+            if pending:
+                extras.append(f"나눌 기간을 모르는 한 번에 낸 돈({', '.join(pending)})")
+            if extras:
+                hold_reason = (f"{hold_reason} {', '.join(extras)}도 있어요." if hold_reason
+                               else f"{', '.join(extras)}이 있어 양호·적자 판정은 미뤘어요.")
+
+    given_names = known_names + unknown_names
+    staff = _in_group("인건비", given_names)
+    ck_lines: list[str] = []
+    if thorough:
+        ck_lines, blanks, unknowns_ck = thorough_checklist(
+            industry, delivery, staff, vat, sales_won, net_won if sales_won is None else None, monthly_rows, h,
+            (fh, fam_none), share_rd, one_time_rows, one_time_none, principal_rows, principal_none, costs_confirmed)
+        parts = ([f"빈칸 {blanks}개"] if blanks else []) + ([f"모름 {unknowns_ck}개"] if unknowns_ck else [])
+        hold_reason = f"꼼꼼 점검표에 {'와 '.join(parts)}가 있어 양호·적자 판정은 미뤘어요." if parts else ""
     show_verdict_after = mode == "normal" and not hold_reason
     show_verdict_cash = show_verdict_after and time_value is not None
 
@@ -799,6 +1152,8 @@ def calculate(
         rows = list(rows_for_cash)
         if time_value is not None:
             rows.append((TIME_VALUE, time_value, -1))
+        if family_tv is not None:
+            rows.append(("가족 시간 값", family_tv, -1))
 
         def sort_key(row):
             name, amount, idx = row
@@ -810,30 +1165,35 @@ def calculate(
             for n, a, _ in sorted(rows, key=sort_key)
         ]
 
-    # 실제 시급과 역산
+    # 실제 시급과 역산(동업이면 사장님 몫, 가족 시간이 있으면 사장님과 가족 시간을 합쳐서)
     wage = None
     wage_ratio = None
+    wage_owner = None
     whatif: list[str] = []
+    H = None
     if h is not None:
-        H = Fraction(h)
-        if before > 0:
-            wage = rhu(Fraction(before) / H)
-            wage_ratio = tenths(rhu(Fraction(before * 1000) / (H * MIN_WAGE_2026)))
+        H = Fraction(h) + (Fraction(fh) if family_tv is not None else 0)
+        if my_before > 0:
+            wage = rhu(Fraction(my_before) / H)
+            wage_ratio = tenths(rhu(Fraction(my_before * 1000) / (H * MIN_WAGE_2026)))
+            if family_tv is not None:
+                wage_owner = rhu(Fraction(my_before) / Fraction(h))
         target = ceil_f(H * MIN_WAGE_2026)
-        gap = target - before
+        gap = target - my_before
         if gap > 0:
+            gap_biz = ceil_f(Fraction(gap) / share) if share is not None else gap  # 가게 전체가 더 남겨야 하는 돈
             if sales_won:
                 if before > 0:
-                    extra_sales_k = ceil_f(Fraction(gap * sales_won, before * 1000)) * 1000
+                    extra_sales_k = ceil_f(Fraction(gap_biz * sales_won, before * 1000)) * 1000
                     whatif.append(f"지금 비용 비율 그대로 더 판다면, 매출을 약 {won(extra_sales_k)} 더 올리면 돼요.")
                 else:
                     whatif.append("지금 비용 비율로는 더 팔아도 남는 돈이 늘지 않아요. 비용부터 줄여야 해요.")
-                raise_p = tenths(ceil_f(Fraction(gap * 1000, sales_won)))
+                raise_p = tenths(ceil_f(Fraction(gap_biz * 1000, sales_won)))
                 whatif.append(f"판매량과 비용이 그대로라면, 가격을 {raise_p}% 올리면 돼요.")
             else:
-                whatif.append(f"남는 돈을 한 달 {won(gap)} 더 늘리면 돼요.")
-            if before > 0:
-                ok_hours = floor_f(Fraction(before, MIN_WAGE_2026))
+                whatif.append(f"남는 돈을 한 달 {won(gap_biz)} 더 늘리면 돼요.")
+            if my_before > 0:
+                ok_hours = floor_f(Fraction(my_before, MIN_WAGE_2026))
                 if ok_hours > 0:
                     whatif.append(f"남는 돈이 그대로라면, 일한 시간을 {dec_str(H - ok_hours)}시간 줄여 {ok_hours}시간이면 돼요.")
                 else:
@@ -843,8 +1203,6 @@ def calculate(
 
     # 결과 글
     out: list[str] = []
-    given_names = known_names + unknown_names
-    staff = _in_group("인건비", given_names)
     missing_items: list[str] = []
     if mode == "normal":
         missing_items = [n for n in order if not _is_given(n, given_names)]
@@ -860,20 +1218,77 @@ def calculate(
         if not _is_given(item, given_names):
             missing_items.append(item)
 
+    def kind_lines(with_bank: bool) -> list[str]:
+        """비용이 아닌 돈(대출 원금, 보증금, 사장님이 가져가는 돈)과 나눌 기간을 모르는 한 번에 낸 돈, 부가세 포함 안내."""
+        lines: list[str] = []
+        known_p = [(n, a) for n, a in principal_rows if a is not None]
+        bank = before + amortized_sum - principal_sum
+        verb = "남아요" if bank >= 0 else "모자라요"
+        if known_p:
+            names = ", ".join(f"{n} {won(a)}" for n, a in known_p)
+            if with_bank and not thorough:
+                extra = (f" 한 번에 낸 돈 나눔 {won(amortized_sum)}은 이번 달 통장에서 나간 돈이 아니라 빼지 않았어요."
+                         if amortized_sum else "")
+                lines.append(f"{names}은 빌린 돈을 갚는 거라 비용에 넣지 않았어요. 통장에서는 나가는 돈이라, "
+                             f"원금까지 빼면 이번 달 통장에 {won(abs(bank))}이 {verb}.{extra}")
+            else:
+                lines.append(f"{names}은 빌린 돈을 갚는 거라 손익 비용에 넣지 않았어요.")
+        for n, a in principal_rows:
+            if a is None:
+                lines.append(f"{josa(n, '은', '는')} 금액을 몰라 통장 기준 계산에 넣지 못했어요. 대출 원금은 비용이 아니라 남는 돈 계산에는 넣지 않아요.")
+        for n, a in deposit_rows:
+            lines.append((f"{n} {won(a)}은" if a is not None else josa(n, "은", "는")) + " 돌려받는 돈이라 비용에 넣지 않았어요.")
+        for n, a in owner_rows:
+            lines.append((f"{n} {won(a)}은" if a is not None else josa(n, "은", "는"))
+                         + " 사장님이 가져가는 돈이라 비용에 넣지 않았어요. 위 남는 돈 안에 들어 있어요.")
+        for n, total, months in one_time_rows:
+            if total is None:
+                lines.append(f"{josa(n, '은', '는')} 한 번에 낸 돈인데 금액을 몰라 넣지 않았어요. 금액과 쓸 기간을 알려 주세요(예: 「{n} 3천만 5년」).")
+            elif not months:
+                lines.append(f"{n} {won(total)}은 한 번에 낸 돈이라 이번 달 비용에 넣지 않았어요. "
+                             f"몇 년 쓰실지 알려 주시면(예: 「{n} 5년」) 달마다 나눠 넣어요.")
+        if with_bank and thorough and (principal_sum or amortized_sum):
+            if amortized_sum and principal_sum:
+                how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더하고 대출 원금 {won(principal_sum)}을 빼서"
+            elif amortized_sum:
+                how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더해"
+            else:
+                how = f"대출 원금 {won(principal_sum)}을 빼서"
+            lines.append(f"**통장 기준**: 위 계산은 손익 기준이에요. 통장 기준으로는 {how} 이번 달 통장에 {won(abs(bank))}이 {verb}.")
+        if (vat or "").strip() == "포함" and not _is_given("부가세 낼 몫", given_names):
+            lines.append("매출이 부가세 포함 금액이라, 부가세 낼 몫을 빼면 실제로는 이보다 덜 남아요.")
+        return lines
+
+    def read_lines() -> list[str]:
+        lines = list(reads)
+        head = []
+        if man_items:
+            head.append(f"「만」 없이 적은 숫자({', '.join(man_items)})는 만 원 단위로 읽었어요.")
+        if mixed_items:
+            head.append(f"매출은 원 단위로 적으셨지만, 「만」 없이 적은 비용({', '.join(mixed_items)})은 만 원으로 읽었어요. "
+                        "원이 맞으면 「100원」처럼 알려 주세요.")
+        lines = head + lines
+        if hr["how"]:
+            lines.append(f"일한 시간은 {hr['how']} = {dec_str(h)}시간으로 계산했어요.")
+        if state["default_days"]:
+            lines.append("쉬는 날을 몰라 주 6일로 봤어요. 다르면 「주5일」처럼 알려 주세요.")
+        return lines
+
     if no_costs:
         # 비용을 하나도 말하지 않았으면 매출을 남는 돈처럼 보여 주지 않고 비용부터 묻는다
         out.append(f"**매출 {won(sales_won)}에서 뺄 비용을 아직 말하지 않으셨어요.**")
         out.append(("비용과 일한 시간을" if h is None else "비용을") + " 알려 주시면 실제로 남는 돈과 사장님 실제 시급을 계산해 드려요.")
-        out += ["", "**이런 비용이 나가는지 알려 주세요.**", ", ".join(missing_items),
-                "있는 것만 금액과 함께 이어서 말해 주세요(예: 「재료비 300만」). 남는 돈만 알면 「월 150 남아요」처럼 말해도 돼요."]
-        if man_items:
-            reads.insert(0, f"「만」 없이 적은 숫자({', '.join(man_items)})는 만 원 단위로 읽었어요.")
-        if hr["how"]:
-            reads.append(f"일한 시간은 {hr['how']} = {dec_str(h)}시간으로 계산했어요.")
-        if state["default_days"]:
-            reads.append("쉬는 날을 몰라 주 6일로 봤어요. 다르면 「주5일」처럼 알려 주세요.")
-        if reads:
-            out += [""] + reads
+        if thorough:
+            out += [""] + ck_lines
+        else:
+            out += ["", "**이런 비용이 나가는지 알려 주세요.**", ", ".join(missing_items),
+                    "있는 것만 금액과 함께 이어서 말해 주세요(예: 「재료비 300만」). 남는 돈만 알면 「월 150 남아요」처럼 말해도 돼요."]
+        kl = kind_lines(False)
+        if kl:
+            out += [""] + kl
+        rl = read_lines()
+        if rl:
+            out += [""] + rl
         return {
             "status": "need_costs", "mode": mode, "industry": industry,
             "data": {"sales": sales_won, "no_costs": True, "missing_items": missing_items, "hold": "", "hours": dec_str(h) if h is not None else None},
@@ -882,26 +1297,42 @@ def calculate(
 
     if mode == "normal":
         verdict = f", {grade(before_p)}" if show_verdict_cash else ""
-        if before < 0:
+        if share is not None:
+            verb0 = "모자라요" if before < 0 else "남아요"
+            out.append(f"**가게 전체로는 지난달 현금 {won(abs(before))}이 {verb0}(매출의 {before_p}%{verdict}).**")
+        elif before < 0:
             out.append(f"**현금으로도 지난달 {won(-before)}이 모자라요(매출의 {before_p}%{verdict}).**")
         else:
             out.append(f"**현금으로는 지난달 {won(before)}이 남아요(매출의 {before_p}%{verdict}).**")
     else:
-        share = f"(매출의 {before_p}%)" if sales_won else ""
+        pshare = f"(매출의 {before_p}%)" if sales_won else ""
+        whole = "가게 전체로 " if share is not None else ""
         if before < 0:
-            out.append(f"**말씀하신 남는 돈으로 보면 지난달 {won(-before)}이 모자라요{share}.**")
+            out.append(f"**말씀하신 남는 돈으로 보면 {whole}지난달 {won(-before)}이 모자라요{pshare}.**")
         else:
-            out.append(f"**말씀하신 남는 돈으로 보면 지난달 {won(before)}이 남아요{share}.**")
+            out.append(f"**말씀하신 남는 돈으로 보면 {whole}지난달 {won(before)}이 남아요{pshare}.**")
         if cash_rows:
-            out.append(f"말씀하신 남는 돈 {won(net_won)}에서 "
-                       f"{', '.join(f'{n} {won(a)}' for n, a, _ in cash_rows)}을 뺀 금액이에요.")
+            listed = ", ".join(f"{n} {won(a)}" for n, a, _ in cash_rows)
+            if net_won < 0:
+                out.append(f"말씀하신 적자 {won(-net_won)}에 {listed}을 더한 금액이에요.")
+            else:
+                out.append(f"말씀하신 남는 돈 {won(net_won)}에서 {listed}을 뺀 금액이에요.")
+    if share is not None:
+        if my_before >= 0:
+            out.append(f"사장님 몫({share_rd['desc']})은 {won(my_before)}이에요.")
+        else:
+            out.append(f"사장님 몫({share_rd['desc']})으로는 {won(-my_before)}이 모자라요.")
     if time_value is not None and after is not None:
         how = f"({dec_str(h)}시간 × {won(rate_used)})" if (h is not None and rate_used is not None) else ""
+        fam_txt = f" + 가족 시간 값 {won(family_tv)}({dec_str(fh)}시간 × {won(fam_rate)})" if family_tv is not None else ""
         verb = "남아요" if after >= 0 else "모자라요"
-        share = ""
-        if after_p is not None:
-            share = f"(매출의 {after_p}%, {grade(after_p)})" if show_verdict_after else f"(매출의 {after_p}%)"
-        out.append(f"내 시간 값 {won(time_value)}{how}까지 치면 {won(abs(after))}이 {verb}{share}.")
+        if share is not None:
+            out.append(f"내 시간 값 {won(time_value)}{how}{fam_txt}까지 치면 사장님 몫에서 {won(abs(after))}이 {verb}.")
+        else:
+            pshare = ""
+            if after_p is not None:
+                pshare = f"(매출의 {after_p}%, {grade(after_p)})" if show_verdict_after else f"(매출의 {after_p}%)"
+            out.append(f"내 시간 값 {won(time_value)}{how}{fam_txt}까지 치면 {won(abs(after))}이 {verb}{pshare}.")
     else:
         out.append(
             "내 시간 값이 포함이 안 돼 있으면, 현금만 보고 남는 줄 알기 쉬워요. "
@@ -910,21 +1341,49 @@ def calculate(
     out.append("")
     if wage is not None:
         caveat = " 빠진 비용이 있어 실제로는 이보다 낮아요." if hold_reason else ""
-        out.append(
-            f"**사장님 실제 시급: {won(wage)}** (일한 {dec_str(h)}시간 기준, "
-            f"2026년 최저시급 {won(MIN_WAGE_2026)}의 {wage_ratio}%){caveat}"
-        )
+        basis = (f"사장님 {dec_str(h)}시간 + 가족 {dec_str(fh)}시간 = {dec_str(H)}시간 기준" if family_tv is not None
+                 else f"일한 {dec_str(h)}시간 기준")
+        if share is not None:
+            basis = f"사장님 몫 {won(my_before)}, {basis}"
+        out.append(f"**사장님 실제 시급: {won(wage)}** ({basis}, 2026년 최저시급 {won(MIN_WAGE_2026)}의 {wage_ratio}%){caveat}")
+        if wage_owner is not None:
+            out.append(f"가족 시간을 빼고 사장님 시간만으로 나누면 {won(wage_owner)}이에요. 가족이 월급 없이 일한 몫이 들어 있는 금액이에요.")
     elif h is not None:
         out.append("**사장님 실제 시급: 계산할 수 없어요.** 현금으로 남은 돈이 없어요.")
     elif time_value is not None:
         out.append("일한 시간을 알려 주시면 사장님 실제 시급도 계산해요.")
+
+    kl = kind_lines(True)
+    if kl and not is_example:
+        out += [""] + kl
+
+    if thorough:
+        if sales_won:
+            extra_rows = []
+            if share is not None and before > 0:
+                extra_rows.append(("동업자 몫", before - my_before))
+            if time_value is not None:
+                extra_rows.append((TIME_VALUE, time_value))
+            if family_tv is not None:
+                extra_rows.append(("가족 시간 값", family_tv))
+            if time_value is not None:
+                final_label = "내 시간 값까지 치고 사장님 몫에 남는 돈" if share is not None else "내 시간 값까지 치고 남는 돈"
+                final_amount = after
+            else:
+                final_label = "사장님 몫" if share is not None else "현금 남는 돈"
+                final_amount = my_before
+            out += [""] + bar_table(sales_won, rows_for_cash, extra_rows, final_label, final_amount)
+        out += [""] + ck_lines
 
     # 빠진 비용 묻기: 체크리스트(normal)와, 현장 댓글이 많이 짚은 비용(목록은 위에서 만든다)
     if not is_example:
         out.append("")
         if hold_reason:
             out.append(f"**{hold_reason}**")
-        if costs_confirmed:
+        if thorough:
+            if costs_confirmed:
+                out.append("말씀하신 비용이 전부라고 보고, 빈칸은 없는 것으로 계산했어요.")
+        elif costs_confirmed:
             out.append("말씀하신 비용이 전부라고 보고 계산했어요.")
         elif missing_items:
             if mode == "normal":
@@ -936,26 +1395,29 @@ def calculate(
             out.append("있으면 금액과 함께 이어서 말해 주세요(예: 「부가세 낼 몫 60만」). 없으면 「다 말했어요」라고 해 주세요.")
     if unknown:
         out += ["", f"금액을 모르는 항목({', '.join(unknown)})은 빼고 계산했어요. 금액을 알면 이어서 말해 주세요."]
-    if man_items:
-        reads.insert(0, f"「만」 없이 적은 숫자({', '.join(man_items)})는 만 원 단위로 읽었어요.")
-    if hr["how"]:
-        reads.append(f"일한 시간은 {hr['how']} = {dec_str(h)}시간으로 계산했어요.")
-    if state["default_days"]:
-        reads.append("쉬는 날을 몰라 주 6일로 봤어요. 다르면 「주5일」처럼 알려 주세요.")
-    if reads:
-        out += [""] + reads
+    rl = read_lines()
+    if rl:
+        out += [""] + rl
 
     top_cash = sorted(cash_rows, key=lambda row: (-row[1], row[2]))[:2]
-    if not detail:
+    if not detail and not thorough:
         if used_default_rate:
             out += ["", f"시간당 금액은 {MIN_WAGE_SOURCE}으로 쳤어요."]
+        offer = "" if is_example else "\n" + THOROUGH_OFFER
         if mode == "normal":
-            out += ["", "원인, 최저시급만큼 남기는 방법, 항목 표는 「자세히」라고 하면 보여 드려요."]
+            out += ["", "원인, 최저시급만큼 남기는 방법, 항목 표는 「자세히」라고 하면 보여 드려요." + offer]
         else:
+            closing = []
             if mode == "net":
-                out += ["", "매출과 비용을 하나씩 알려 주시면 어디서 새는지도 계산해 드려요."]
+                closing.append("매출과 비용을 하나씩 알려 주시면 어디서 새는지도 계산해 드려요.")
             if h is not None:
-                out += ["", "최저시급만큼 남기는 방법은 「자세히」라고 하면 보여 드려요."]
+                closing.append("최저시급만큼 남기는 방법은 「자세히」라고 하면 보여 드려요.")
+            if closing:
+                for line in closing[:-1]:
+                    out += ["", line]
+                out += ["", closing[-1] + offer]
+            elif offer:
+                out += ["", THOROUGH_OFFER]
     else:
         if mode == "normal" and top_cash:
             out += ["", "**원인**"]
@@ -978,7 +1440,7 @@ def calculate(
             out += ["", "**이번 달 점검**"]
             out += [f"- {n}: {check_for(n)}" for n, _, _ in top_cash]
 
-        if table:
+        if table and not thorough:
             out += ["", "| 항목 | 금액(원) | 매출 대비 | 표시 |", "|---|---:|---:|---|"]
             for row in table:
                 out.append(f"| {row['name']} | {row['amount']:,} | {row['share_pct']}% | {'큰 비중' if row['big'] else ''} |")
@@ -990,6 +1452,12 @@ def calculate(
             guide.append(f"시간당 금액은 {MIN_WAGE_SOURCE}을 기본값으로 썼어요.")
         if wage is not None or whatif:
             guide.append(f"실제 시급과 역산은 {MIN_WAGE_SOURCE}을 기준으로 했어요.")
+        if share is not None:
+            guide.append("동업이면 가게 전체 남는 돈에 사장님 몫을 곱해 실제 시급과 역산을 계산했어요.")
+        if family_tv is not None:
+            guide.append("가족 시간 값은 사장님과 같은 시간당 금액으로 쳤어요.")
+        if amortized_sum:
+            guide.append("한 번에 낸 돈은 쓸 기간으로 나눠 달마다 비용에 넣었어요(손익 기준).")
         vat_s = (vat or "").strip()
         if vat_s in ("포함", "별도"):
             guide.append(f"부가세는 매출에 {vat_s}으로 받았고, 세액은 따로 빼지 않았어요.")
@@ -998,6 +1466,10 @@ def calculate(
         guide.append("판정 기준(0%·15%)과 큰 비중(20%)은 어디남나 기본 기준이에요. 업계 기준이 아니에요.")
         guide += notes
         out += ["", "**가정 안내**"] + [f"- {g}" for g in guide]
+        if thorough:
+            out += ["", "간단히 보려면 「간단히」라고 해 주세요."]
+        elif not is_example:
+            out += ["", THOROUGH_OFFER]
 
     return {
         "status": "ok" if time_value is not None else "partial",
@@ -1010,16 +1482,25 @@ def calculate(
             "before": before,
             "before_pct": str(before_p) if before_p is not None else None,
             "before_grade": grade(before_p) if before_p is not None else None,
+            "my_share": str(share) if share is not None else None,
+            "my_before": my_before,
             "time_value": time_value,
+            "family_time_value": family_tv,
             "hours": dec_str(h) if h is not None else None,
+            "total_hours": dec_str(H) if H is not None else None,
             "after": after,
             "after_pct": str(after_p) if after_p is not None else None,
             "after_grade": grade(after_p) if after_p is not None else None,
             "real_hourly_wage": wage,
+            "owner_only_hourly_wage": wage_owner,
             "wage_vs_min_pct": str(wage_ratio) if wage_ratio is not None else None,
             "what_if": whatif,
             "unknown_items": unknown,
             "missing_items": missing_items,
+            "one_time": [{"name": n, "total": t, "months": str(m) if m else None} for n, t, m in one_time_rows],
+            "amortized_sum": amortized_sum,
+            "loan_principal_sum": principal_sum,
+            "bank": before + amortized_sum - principal_sum,
             "hold": hold_reason,
             "table": table,
         },
