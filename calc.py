@@ -26,23 +26,26 @@ IMPLIED_COST = "남는 돈을 뺀 나머지 비용"
 CHECKLISTS: dict[str, list[str]] = {
     "온라인 판매": ["매입·제작 원가", "플랫폼 수수료", "포장·배송", "광고비", "반품·교환"],
     "동네 가게·카페·음식점": [
-        "식재료·원재료", "직원·알바 인건비", "임대료 나눔", "공과금",
+        "식재료·원재료", "직원·알바 인건비", "임대료(월세)", "공과금",
         "카드·결제 수수료", "포장·소모품", "폐기", "광고·홍보",
     ],
     "공방·핸드메이드": [
         "재료비", "포장·배송", "플랫폼·마켓 수수료", "공구·소모품 나눔",
         "부스·행사비", "광고", "폐기·불량",
     ],
+    "매장형 서비스(미용·학원·운동)": [
+        "재료·약제·교재", "직원·강사 인건비", "임대료(월세)", "공과금", "카드·예약 수수료", "광고·홍보",
+    ],
     "강의·서비스·프리랜서": [
         "플랫폼·중개 수수료", "장소·장비 대여", "자료·도구", "이동비", "광고·홍보",
     ],
     "일반 소매·편의점": [
-        "상품 매입", "직원·알바 인건비", "임대료 나눔", "공과금",
+        "상품 매입", "직원·알바 인건비", "임대료(월세)", "공과금",
         "카드·결제 수수료", "광고·홍보", "재고 손실",
     ],
     "무인·공간 대여": [
-        "임대료 나눔", "전기·냉난방 공과금", "청소·관리 인건비",
-        "소모품·비품 교체", "예약 플랫폼 수수료", "광고·홍보",
+        "임대료(월세)", "전기·냉난방 공과금", "청소·관리 인건비", "기계 렌탈·수리",
+        "소모품·비품 교체", "카드·결제 수수료", "예약 플랫폼 수수료", "광고·홍보",
     ],
 }
 DEFAULT_CHECKLIST = ["재료·상품 원가", "직원·알바 인건비", "임대료", "카드·결제 수수료"]
@@ -52,11 +55,15 @@ INDUSTRY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     ("공방·핸드메이드", ("공방", "핸드메이드", "수공예", "플리마켓", "공예")),
     ("무인·공간 대여", (
         "파티룸", "스터디카페", "코인노래", "노래방", "PC방", "피씨방", "무인카페", "키즈룸", "키즈카페",
-        "공유오피스", "연습실", "숙박", "펜션", "모텔", "게스트하우스", "에어비앤비", "빨래방",
+        "공유오피스", "연습실", "숙박", "펜션", "모텔", "게스트하우스", "에어비앤비", "빨래방", "코인세탁", "셀프세탁",
+        "무인 카페", "무인매장", "무인 매장",
+    )),
+    ("매장형 서비스(미용·학원·운동)", (
+        "미용", "헤어", "네일", "피부", "왁싱", "속눈썹", "메이크업", "에스테틱", "마사지", "헬스", "필라테스", "요가",
+        "PT샵", "pt샵", "학원", "교습", "공부방", "태권도", "피아노", "세탁소", "사진관",
     )),
     ("강의·서비스·프리랜서", (
-        "강의", "강사", "프리랜서", "서비스", "컨설팅", "레슨", "과외", "디자인", "코칭", "학원", "교습",
-        "미용", "헤어", "네일", "피부", "왁싱", "헬스", "필라테스", "요가", "사진", "촬영", "세탁", "수리", "시공",
+        "강의", "강사", "프리랜서", "서비스", "컨설팅", "레슨", "과외", "디자인", "코칭", "사진", "촬영", "세탁", "수리", "시공",
     )),
     ("동네 가게·카페·음식점", ("배달", "배민", "쿠팡이츠", "요기요")),
     ("온라인 판매", (
@@ -77,16 +84,18 @@ INDUSTRY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
 
 # 비용 이름에 들어 있는 낱말 → 이번 달 점검 문장. 위에서부터 먼저 맞는 것을 쓴다.
 CHECK_HINTS: list[tuple[tuple[str, ...], str]] = [
+    (("가죽", "원단", "흙", "유약", "왁스", "원석", "비즈", "목재", "원사"), "작품 하나에 드는 재료비를 따져 판매가와 맞춰 보고, 남는 재료가 많은 것부터 사는 양을 줄여 보세요."),
     (("식재료", "원재료", "재료"), "주 단위로 재료를 사고, 남아서 버린 양을 일주일만 적어 보세요."),
     (("폐기", "불량"), "버린 품목을 일주일만 적어 보고, 많이 버린 것부터 준비량을 줄여 보세요."),
     (("원가", "매입"), "많이 팔린 상품 세 개의 개당 원가와 판매가를 다시 맞춰 보세요."),
     (("광고", "홍보"), "광고비를 쓴 날과 안 쓴 날의 주문 수를 비교해, 효과 없는 광고부터 멈춰 보세요."),
+    (("본사", "가맹", "로열티"), "가맹 계약서에서 본사 몫을 매출과 매출총이익 중 어디에 매기는지 다시 확인해 보세요."),
     (("수수료",), "판매 채널별 수수료율을 확인하고, 수수료가 낮은 채널 비중을 늘릴 수 있는지 보세요."),
     (("배송", "포장"), "주문 한 건당 포장·배송비를 계산해, 묶음 배송이나 무료배송 기준을 다시 보세요."),
     (("반품", "교환"), "반품 사유를 상위 세 개만 모아 상세페이지나 안내문에 먼저 적어 보세요."),
     (("인건비", "알바", "직원"), "손님이 적은 시간대의 근무 시간을 일주일만 기록해 보세요."),
     (("임대", "월세"), "임대료는 바로 줄이기 어려우니, 매출 대비 비중만 매달 같은 칸에 적어 두세요."),
-    (("장소", "대여", "부스", "행사"), "회차당 장소·부스 비용과 그 회차 매출을 나란히 적어 보세요."),
+    (("장소", "대여", "부스", "행사", "자릿세", "자리세"), "회차당 장소·부스 비용과 그 회차 매출을 나란히 적어 보세요."),
 ]
 DEFAULT_CHECK = "지난달 영수증을 이 항목만 따로 모아 금액이 맞는지 다시 확인해 보세요."
 
@@ -94,8 +103,8 @@ DEFAULT_CHECK = "지난달 영수증을 이 항목만 따로 모아 금액이 �
 ITEM_ALIASES: dict[str, tuple[str, ...]] = {
     "식재료·원재료": ("재료", "식자재", "원두", "식료", "물류"),
     "직원·알바 인건비": ("인건비", "알바", "직원", "급여", "월급", "아르바이트", "파트"),
-    "임대료 나눔": ("임대", "월세", "임차", "관리비", "렌트", "자리세"),
-    "공과금": ("공과금", "전기", "수도", "가스", "관리비"),
+    "임대료(월세)": ("임대", "월세", "임차", "관리비", "렌트", "자리세", "자릿세"),
+    "공과금": ("공과금", "전기", "수도", "가스", "관리비", "연료", "발전기"),
     "카드·결제 수수료": ("카드", "결제", "pg", "PG"),
     "포장·소모품": ("포장", "소모품", "용기", "컵", "봉투"),
     "폐기": ("폐기", "버린", "버림", "로스", "버려"),
@@ -122,7 +131,12 @@ ITEM_ALIASES: dict[str, tuple[str, ...]] = {
     "소모품·비품 교체": ("소모품", "비품", "교체"),
     "예약 플랫폼 수수료": ("예약", "플랫폼", "수수료"),
     "재료·상품 원가": ("재료", "원가", "매입", "사입", "상품", "식자재", "원두", "도매"),
-    "임대료": ("임대", "월세", "임차", "렌트", "자리세"),
+    "임대료": ("임대", "월세", "임차", "렌트", "자리세", "자릿세"),
+    "재료·약제·교재": ("재료", "약제", "교재", "시술", "소모품", "염색약", "펌제"),
+    "직원·강사 인건비": ("인건비", "알바", "직원", "급여", "월급", "강사", "디자이너", "인센", "트레이너", "선생님", "아르바이트"),
+    "카드·예약 수수료": ("카드", "결제", "예약", "수수료", "pg", "PG"),
+    "기계 렌탈·수리": ("렌탈", "기계", "수리", "키오스크", "결제기", "세탁기", "건조기", "정수기"),
+    "본사·가맹 수수료": ("본사", "가맹", "로열티", "프차"),
     "직원 4대보험·퇴직금 적립": ("4대보험", "사대보험", "퇴직금", "퇴직"),
     "배달 수수료·배달비": ("배달", "중개", "배민", "쿠팡이츠", "요기요", "라이더"),
     "부가세 낼 몫": ("부가세", "부가가치세"),
@@ -143,8 +157,11 @@ TAX_ITEM = "세무 기장료"
 FIXED_ITEM = "대출이자·보험·인터넷 같은 고정비"
 THOROUGH_OFFER = "세금·보험·대출 원금·한 번에 낸 돈까지 항목별로 따져 보려면 「꼼꼼히」라고 해 주세요."
 # 배달앱·오픈마켓 정산금처럼 매출로 말한 입금액에서 이미 빠진 비용. 0원으로 보고 판정 보류를 풀어 준다
-DEDUCTED_WORDS = ("이미빠", "이미뺀", "이미뗀", "이미차감", "이미반영", "이미공제")
+DEDUCTED_WORDS = ("이미빠", "이미뺀", "이미뺐", "이미떼", "이미뗀", "이미차감", "이미반영", "이미공제", "자동으로빠", "정산때빠",
+                  "떼고들어", "빠지고들어", "빼고들어", "떼고입금", "빠지고입금", "정산에포함", "이미포함", "빠져서들어", "정산에서빠",
+                  "빠져서입금", "빠진채로들어", "빠진금액")
 HOURS_DAY_MAX = 16  # 하루 이보다 길게 일했다고 하면 사장님이 직접 일한 시간인지 확인을 부탁한다(판단 기준, 통계 아님)
+SHORT_HOURS = 40  # 한 달 이보다 짧게 일했다고 하면 매장 밖에서 쓴 시간도 넣었는지 확인을 부탁한다(판단 기준, 통계 아님)
 WAGE_HIGH_TIMES = 10  # 실제 시급이 최저시급의 이 배수를 넘으면 숫자에 0이 더 붙거나 빠지지 않았는지 확인을 부탁한다
 
 # 현장 글 댓글이 많이 짚은 빠진 비용(2026-12-05 아프니까 사장이다 29개 글). 짚은 횟수 순.
@@ -155,7 +172,7 @@ SET_ASIDE_ITEMS = ["부가세 낼 몫", "종합소득세·건보료·국민연�
 # 판정을 미룰지 보는 주요 비용 묶음
 GROUP_WORDS: dict[str, tuple[str, ...]] = {
     "원가": ("재료", "식자재", "원두", "원재료", "식재료", "매입", "원가", "사입", "상품", "도매", "제작", "물류", "물건"),
-    "임대료": ("임대", "월세", "임차", "렌트", "자리세"),
+    "임대료": ("임대", "월세", "임차", "렌트", "자리세", "자릿세"),
     "인건비": ("인건비", "알바", "직원", "급여", "월급", "아르바이트", "파트", "인력"),
     "플랫폼 수수료": ("수수료", "플랫폼", "중개"),
     "배달": ("배달", "중개", "배민", "쿠팡이츠", "요기요", "라이더"),
@@ -165,14 +182,23 @@ REQUIRED: dict[str, list[tuple[str, str]]] = {
     "동네 가게·카페·음식점": [("원가", "식재료·원재료"), ("임대료", "임대료")],
     "온라인 판매": [("원가", "매입·제작 원가"), ("플랫폼 수수료", "플랫폼 수수료")],
     "공방·핸드메이드": [("재료", "재료비")],
+    "매장형 서비스(미용·학원·운동)": [("임대료", "임대료")],
     "강의·서비스·프리랜서": [],
     "일반 소매·편의점": [("원가", "상품 매입"), ("임대료", "임대료")],
     "무인·공간 대여": [("임대료", "임대료")],
 }
 UNKNOWN_INDUSTRY_GROUPS = [("원가", "재료·상품 원가"), ("인건비", "인건비"), ("임대료", "임대료")]
 DELIVERY_WORDS = ("배달", "배민", "쿠팡이츠", "요기요")
+FRANCHISE_ITEM = "본사·가맹 수수료"
+FRANCHISE_WORDS = ("편의점", "가맹", "프랜차이즈", "프차")
 
 UNKNOWN_WORDS = ("모름", "몰라", "모르", "?", "미정")
+# 금액을 모른다는 말(공백 뺀 글자에서 찾는다). 「계산해본 적 없어요」를 0원으로 읽지 않게 0원 낱말보다 먼저 본다
+UNKNOWN_PHRASES = ("기억안", "기억이안", "글쎄", "계산해본적", "계산해본일", "정해진게없", "정해진건없", "따져본적", "확인해봐야", "봐야알",
+                   "안해봤", "안봤", "안세어", "안세봤", "안나왔", "안적어", "가알아", "이알아", "가알고", "이알고")
+# 값 전체가 이 말이면 0원(「없어」가 들어 있어도 다른 말이 있으면 0원으로 보지 않는다)
+ZERO_FULL = re.compile(r"(?:거의|딱히|따로|지난달은|이번달은|이번엔|요즘은?)?(?:0|영|0원|0만|0만원|없음|없어|없어요|없습니다|없고|없다|없음요|"
+                       r"안씀|안써|안써요|안나가|안나가요|안나감|안들어|안들어요|무료|공짜|해당없음|안함|안해요)[.!~]*")
 ZERO_WORDS = ("없음", "없어", "안 씀", "안씀", "이번엔 0")  # 「0원」은 값 전체가 0일 때만(「4,800,000원」을 0으로 읽지 않게)
 APPROX_WORDS = ("약", "대략", "쯤", "정도", "내외", "남짓", "가량", "안팎", "언저리", "이상", "이하", "미만", "넘게", "도 안", "도안")
 NUM = r"[0-9]+(?:\.[0-9]+)?"
@@ -334,11 +360,174 @@ def _read_number_or_range(t: str, pick: str):
 
 
 def _clean(t: str) -> str:
+    t = re.sub(r"(남아요|남음|남는다|남았어요|가져가요|가져감|벌어요|벌었어요|나와요|나옴|나왔어요|들어와요|돼요|되요|됩니다|되는것같아요|"
+               r"것같아요|같아요|조금넘어요|좀넘어요|넘어요|좀안돼요|안돼요|가까이|언저리)$", "", t)
+    t = re.sub(r"^(?:대충|대략|한|거의|약)(?=[0-9일이삼사오육륙칠팔구십백천])", "", t)
     t = re.sub(r"(매출|순수익|순이익|순익|순마진|마진|수익|남는돈|남은돈|평균|기준|합계|총|약|대략|쯤|정도|내외|남짓|가량|안팎|언저리|이상|이하|미만|넘게|도안|씩)", "", t)
     t = re.sub(r"(원|₩|KRW|krw)", "", t)
     t = re.sub(r"(이에요|이요|예요|에요|입니다|요)$", "", t)
     t = re.sub(r"(사이|까지)$", "", t)
+    t = re.sub(r"(은|는|이|가|도)$", "", t) if re.search(r"[0-9만억천백원](은|는|이|가|도)$", t) else t
+    t = re.sub(r"^[가-힣]+(?=[0-9])", "", t)  # 「세금240」, 「카드900」처럼 숫자 앞 이름은 뗀다(한글 수는 건드리지 않는다)
     return t
+
+
+PRICE_WORDS = ("1인당", "한명당", "1명당", "인당", "명당", "건당", "개당", "회당", "번당", "수업당", "레슨당", "타임당", "시간당",
+               "장당", "박스당", "판당", "그릇당", "잔당", "콜당", "주문당", "시급", "일당")
+PER_PERSON = ("1인당", "한명당", "1명당", "인당", "명당")
+COUNT_UNIT = r"(건|개|회|번|시간|타임|장|박스|판|그릇|잔|콜|주문|수업|레슨)"
+NATIVE_COUNT = {"한": 1, "두": 2, "세": 3, "석": 3, "네": 4, "넉": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+
+
+def _price_value(txt: str, per_person: bool):
+    """단가 글자(3300원, 3.5만, 11000, 250)를 원으로. 사람당 월급처럼 「만」 없이 적은 작은 수는 만 원으로 본다."""
+    core = re.sub(r"원$", "", txt)
+    v = korean_number(core)
+    if v is None:
+        return None
+    if per_person and not re.search(r"[만억천백원]", txt) and v < 10_000:
+        v *= 10_000
+    return v
+
+
+def _read_product(t: str):
+    """단가 × 수량으로 말한 금액. t는 공백·쉼표를 뺀 글자.
+    받는 표기: 건당 3300원 880건, 건당 1500 하루 40건, 시급 11000 하루 9시간 주7일, 시급 1만 주 20시간 2명,
+    수업당 3.5만 90시간, 1인당 250 3명, 일당 10만 20일, 3300원씩 880건, 40만×25, 880건 × 3300원.
+    돌려주는 값: (한 달 금액, 환산 설명, 「만」 없이 적은 곱이라 만 규칙을 더 볼지) 또는 None."""
+    if re.search(r"[×xX*✕]", t):
+        parts = [p for p in re.split(r"[×xX*✕]", t) if p]
+        if len(parts) < 2:
+            return None
+        total, shown, unit_seen, weekly = Fraction(1), [], False, False
+        for part in parts:
+            part = re.sub("|".join(PRICE_WORDS), "", part)
+            m = re.search(rf"({KNUM})(만원|원)?", re.sub(r"^[^0-9일이삼사오육륙칠팔구십백천만억.]+", "", part.replace("|", "")))
+            if not m:
+                return None
+            v = korean_number(m.group(1))
+            if v is None:
+                return None
+            if m.group(2) == "만원":
+                v *= 10_000
+            if re.search(r"[만억원천백]", part):
+                unit_seen = True
+            if re.match(r"주", part) and re.search(r"(시간|일|회)", part):
+                weekly = True
+            total *= v
+            shown.append(re.sub(r"^[^0-9일이삼사오육륙칠팔구십백천만억.]+", "", part))
+        how = " × ".join(shown)
+        if weekly:
+            total *= WEEKS_PER_MONTH
+            how += " × 4.345주"
+        return total, how, not unit_seen
+    m = re.search(rf"({KNUM})(만원|원|만)?씩({NUM})(건|개|회|번|명|일|시간)", t)
+    if m and not any(w in t for w in PRICE_WORDS):
+        v = korean_number(m.group(1))
+        if v is None:
+            return None
+        if m.group(2) in ("만", "만원"):
+            v *= 10_000
+        unitless = m.group(2) is None and not re.search(r"[만억천백]", m.group(1))
+        n = Fraction(m.group(3))
+        how = f"{m.group(1)}{m.group(2) or ''}씩 × {dec_str(n)}{m.group(4)}"
+        return v * n, (how if unitless else f"{won(rhu(v))}씩 × {dec_str(n)}{m.group(4)} = {won(rhu(v * n))}"), unitless
+    price_w = next((w for w in PRICE_WORDS if w in t), None)
+    if price_w is None:
+        return None
+    per_person = price_w in PER_PERSON
+    m = re.search(rf"{price_w}({KNUM})(만원|원)?", t)
+    if not m:
+        return None
+    price = _price_value(m.group(1) + (m.group(2) or ""), per_person)
+    if price is None or price <= 0:
+        return None
+    rest = t[:m.start()] + " " + t[m.end():]
+    head = f"{price_w} {won(rhu(price))}"
+    amount, parts = price, [head]
+    day_n = re.search(rf"하루({NUM}){COUNT_UNIT}", rest)
+    week_n = re.search(rf"(?:주|일주일에?|한주에?)({NUM})(시간|회|번|건|타임|수업|레슨)", rest)
+    week_days = re.search(rf"(?:주|일주일에?)({NUM})일", rest)
+    everyday = re.search(r"(매일|주7일|쉬는날없이|무휴)", rest)
+    month_days = re.search(rf"(?<![주0-9.에])({NUM})일(?!주)", rest)
+    plain_n = None
+    for mm in re.finditer(rf"(?<![하루주0-9.])(?:월|한달|한달에)?({NUM}){COUNT_UNIT}", rest):
+        if day_n and mm.start() <= day_n.end() and mm.end() >= day_n.start():
+            continue
+        if week_n and mm.start() <= week_n.end() and mm.end() >= week_n.start():
+            continue
+        plain_n = mm
+        break
+    heads = re.search(rf"({NUM})명", rest)
+
+    def days_factor():
+        if week_days:
+            d = Fraction(week_days.group(1))
+            return d * WEEKS_PER_MONTH, f"주 {dec_str(d)}일 × 4.345주"
+        if everyday:
+            return EVERYDAY_DAYS, "한 달 30.4일(매일)"
+        if month_days:
+            d = Fraction(month_days.group(1))
+            return d, f"{dec_str(d)}일"
+        return DEFAULT_WEEK_DAYS * WEEKS_PER_MONTH, "한 달 26.07일(주 6일로 봄)"
+
+    if price_w == "일당":
+        f, txt = days_factor()
+        amount *= f
+        parts.append(txt)
+    elif day_n:
+        n = Fraction(day_n.group(1))
+        amount *= n
+        parts.append(f"하루 {dec_str(n)}{day_n.group(2)}")
+        f, txt = days_factor()
+        amount *= f
+        parts.append(txt)
+    elif week_n:
+        n = Fraction(week_n.group(1))
+        amount *= n * WEEKS_PER_MONTH
+        parts.append(f"주 {dec_str(n)}{week_n.group(2)} × 4.345주")
+    elif plain_n:
+        n = Fraction(plain_n.group(1))
+        amount *= n
+        parts.append(f"{dec_str(n)}{plain_n.group(2)}")
+    elif not (per_person and heads):
+        return None
+    if heads and (per_person or price_w not in ("일당",) or True):
+        n = Fraction(heads.group(1))
+        if n > 0:
+            amount *= n
+            parts.append(f"{dec_str(n)}명")
+    return amount, " × ".join(parts) + f" = {won(rhu(amount))}", False
+
+
+def _read_part_ratio(t: str, pick: str):
+    """일부 매출에 붙는 비율(배달 매출 300의 15%, 240의 10%, 카드 매출 920의 1.5%). 돌려주는 값: (금액, 설명) 또는 None."""
+    m = re.search(rf"({KNUM})(만원|만|원)?(?:의|중|중에|에서)({NUM})(?:(?:~|∼|〜|-)({NUM}))?(?:%|퍼센트|프로|퍼)", t)
+    if not m:
+        return None
+    base = korean_number(m.group(1))
+    if base is None or base <= 0:
+        return None
+    if m.group(2) in ("만", "만원"):
+        base *= 10_000
+    elif m.group(2) != "원" and not re.search(r"[만억]", m.group(1)) and base < 100_000:
+        base *= 10_000
+    lo, hi = Fraction(m.group(3)), Fraction(m.group(4)) if m.group(4) else Fraction(m.group(3))
+    p_ = hi if pick == "high" else lo
+    amt = base * p_ / 100
+    label = re.sub(r"(의|은|는|중)$", "", t[:m.start()])
+    return amt, f"{label + ' ' if label else ''}{won(rhu(base))}의 {dec_str(p_)}% = {won(rhu(amt))}"
+
+
+def _is_zero_text(compact: str) -> bool:
+    """값이 0원이라는 말인지. 「없어」가 들어 있어도 숫자나 다른 뜻이 붙으면 0원으로 보지 않는다."""
+    if ZERO_FULL.fullmatch(compact) or re.fullmatch(r"0+원?", compact):
+        return True
+    m = re.match(r"(?:없음|없어|없습니다|안씀|안써|무료|공짜|해당없음|0원|0만원)", compact)
+    if m and not re.search(r"[0-9]", compact[m.end():]):
+        return True
+    return bool(re.search(r"(없음|없어|없어요|없었어요|없습니다|없다|안씀|안써요?|안나가요?|무료|공짜|안내요|안내|안냄|들지않아요|안들어요|"
+                          r"안해요|안합니다|안함|제로)[.!~]*$", compact)) and not re.search(r"[0-9]", compact)
 
 
 def read_amount(value, pick: str = "low") -> dict:
@@ -347,13 +536,15 @@ def read_amount(value, pick: str = "low") -> dict:
     state: ok / zero / unknown / invalid / pct / split
     amount: 원 단위 Fraction(만 규칙·기간 환산 전). pct면 percent에 퍼센트(Fraction).
     unitless: 「만」·「억」·「원」 없이 적은 숫자인지(800, 천오백, 3천).
-    period: month / day / week / quarter / year. split이면 weekday·weekend(하루 금액).
+    period: month / day / week / quarter / year / months(몇 달 치, months에 달 수) / biweek(격주).
+    split이면 weekday·weekend(하루 금액). everyday: 「매일 40만」처럼 쉬는 날 없는 하루 금액인지.
+    how: 단가 × 수량, 일부 매출의 비율처럼 도구가 곱해 만든 금액의 설명.
     deducted: 「이미 빠짐」처럼 매출로 말한 금액에서 이미 빠진 비용인지(state는 zero).
     pick: 범위일 때 고를 쪽. 매출·남는 돈은 low, 비용은 high(남는 돈을 부풀리지 않으려고).
     """
     r = {"state": "invalid", "amount": None, "approx": False, "unitless": False, "period": "month",
          "ranged": False, "low": None, "high": None, "percent": None, "raw": "", "picked": "",
-         "weekday": None, "weekend": None, "parts": None, "deducted": False}
+         "weekday": None, "weekend": None, "parts": None, "deducted": False, "months": None, "everyday": False, "how": None}
     if value is None:
         r["state"] = "unknown"
         return r
@@ -369,17 +560,35 @@ def read_amount(value, pick: str = "low") -> dict:
         r["state"] = "unknown"
         return r
     r["approx"] = any(w in s for w in APPROX_WORDS)
-    if any(w in s for w in UNKNOWN_WORDS):
+    compact = re.sub(r"\s+", "", s)
+    if any(w in s for w in UNKNOWN_WORDS) or any(w in compact for w in UNKNOWN_PHRASES):
         r["state"] = "unknown"
         return r
-    if any(w in s.replace(" ", "") for w in DEDUCTED_WORDS):
+    if any(w in compact for w in DEDUCTED_WORDS):
         r.update(state="zero", amount=Fraction(0), deducted=True)
         return r
-    if any(w in s for w in ZERO_WORDS) or re.fullmatch(r"0+\s*원?", s):
+    if _is_zero_text(compact):
         r.update(state="zero", amount=Fraction(0))
         return r
+    # 「2,3백」처럼 쉼표로 이은 한 자리 두 수는 범위(200~300)로 읽는다(쉼표를 그냥 지우면 23백이 된다)
+    s = re.sub(r"(?<![0-9])([1-9])\s*,\s*([1-9])(?=\s*[백천만억])", r"\1~\2", s)
     explicit_won = bool(re.search(r"(₩|KRW|krw)", s) or re.search(r"[0-9일이삼사오육륙칠팔구십백천만억]\s*원(?!가|두|재료)", s))
     t = s.replace(",", "").replace(" ", "")
+    t_sep = re.sub(r"(?<=[0-9만원천백])\s+(?=[0-9.]+\s*(?:건|개|회|번|명|일|시간|타임|장|박스|판|그릇|잔|콜|주문|수업|레슨))", "|", s)
+    t_sep = t_sep.replace(",", "").replace(" ", "")
+    t = re.sub(r"(대략|대충|거의)", "", t)
+    # 「주말에만 하루 50만」, 「평일만 하루 30만」은 그 날만의 하루 금액(다른 날은 0원)
+    m_only = re.fullmatch(r"(?:매출)?(주말|평일)(?:에만|만|에)(?:하루)?(?:매출)?(.+)", t)
+    if m_only and not ("평일" in t and "주말" in t):
+        got = _read_number_or_range(_clean(m_only.group(2)), pick)
+        if got is None:
+            return r
+        zero = Fraction(0)
+        wd_, we_ = (zero, got[0]) if m_only.group(1) == "주말" else (got[0], zero)
+        r.update(state="split", weekday=wd_, weekend=we_, ranged=got[2], period="day",
+                 unitless=not explicit_won and not re.search("[만억]", got[1]),
+                 picked=f"{m_only.group(1)}만 {got[1]}")
+        return r
     # 평일·주말을 나눠 말한 하루 금액
     m = re.search(r"평일(.+?)주말(.+)", t)
     if m:
@@ -391,46 +600,120 @@ def read_amount(value, pick: str = "low") -> dict:
                  unitless=not explicit_won and not re.search("[만억]", wd[1] + we[1]),
                  picked=f"평일 {wd[1]} 주말 {we[1]}")
         return r
+    # 단가 × 수량(건당 3300원 880건, 시급 11000 하루 9시간 주7일, 1인당 250 3명, 40만×25). 곱은 도구가 한다
+    prod = _read_product(t_sep)
+    if prod is not None:
+        amt, how, unitless_p = prod
+        r.update(state="zero" if amt == 0 else "ok", amount=amt, low=amt, high=amt, picked=how,
+                 unitless=unitless_p and not explicit_won, how=how)
+        return r
+    # 일부 매출에 붙는 비율(배달 매출 300의 15%)
+    part = _read_part_ratio(t, pick)
+    if part is not None:
+        amt, how = part
+        r.update(state="zero" if amt == 0 else "ok", amount=amt, low=amt, high=amt, picked=how, how=how)
+        return r
     # 기간. 「평일」만 있고 「주말」이 없으면 평일 하루 금액으로 본다
     period = "month"
     if "평일" in t:
         t = t.replace("평일", "")
         period = "day"
+    m_half = re.search(r"(상반기|하반기|반기|반년)(?:에|치|동안|마다|간)?", t)
+    m_months = re.search(r"([0-9]+|석|두|세|네|넉|다섯|여섯)(?:개월|달)(?:에|치|동안|마다|간)", t)
     if period == "day":
         pass
+    elif m_half or m_months:
+        period = "months"
+        if m_half:
+            r["months"] = 6
+            t = t[:m_half.start()] + t[m_half.end():]
+        else:
+            g = m_months.group(1)
+            r["months"] = int(g) if g.isdigit() else NATIVE_COUNT.get(g)
+            t = t[:m_months.start()] + t[m_months.end():]
+        if not r["months"] or r["months"] <= 0:
+            return r
+        if r["months"] == 1:
+            period = "month"
+    elif re.search(r"보름(?:에|마다|동안)?", t):
+        period = "months"  # 보름은 반 달이라 한 달이면 두 배
+        r["months"] = Fraction(1, 2)
+        t = re.sub(r"보름(?:에|마다|동안)?", "", t)
+    elif re.search(r"(격주|2주|이주)(?:에|마다|동안)?", t):
+        period = "biweek"
+        t = re.sub(r"(격주|2주|이주)(?:에|마다|동안)?", "", t)
     elif "분기" in t:
         period = "quarter"
         t = re.sub(r"^(?:[1-4]|이번|지난|저번|한|매|올해|작년)?분기", "", t)  # 「1분기 1200」, 「이번 분기에 1200」
         t = re.sub(r"분기(?:당|별|에|마다|동안|치|매출)?", "", t)  # 「1200 분기에」
         t = re.sub(r"^(?:당|별|에|마다|동안|치|매출)", "", t)
-    elif re.search(r"(연간|1년|일년|한해|연매출|년매출|연소득|/년)", t) or re.match(r"^(연|년)(?=[0-9일이삼사오육륙칠팔구십백천])", t):
+    elif re.search(r"(연간|1년|일년|한해|연매출|년매출|연소득|/년)", t) or re.match(r"^(연|년)(?=[0-9일이삼사오육륙칠팔구십백천])", t) \
+            or re.match(r"^연(?=[가-힣]{1,5}[0-9])", t):
         period = "year"
-    elif re.search(r"(주당|주매출|일주일|한주|매주|/주)", t) or re.match(r"^주(?=[0-9일이삼사오육륙칠팔구십백천])", t):
+    elif re.search(r"(주당|주매출|일주일|한주|매주|/주)", t) or re.match(r"^주(?:에)?(?=[0-9일이삼사오육륙칠팔구십백천])", t):
         period = "week"
     elif re.search(r"(하루|일매출|일평균|매일|/일|일당)", t) or re.match(r"^일(?=[0-9])", t):
         period = "day"
-    t = re.sub(r"(연간|1년|일년|한해|연매출|년매출|연소득|/년|주당|주매출|일주일|한주|매주|/주|하루|일매출|일평균|매일|/일|일당|월매출|월평균|한달|매달|/월)", "", t)
-    t = re.sub(r"^(연|년|주|월)(?=[0-9일이삼사오육륙칠팔구십백천])", "", t)
+        r["everyday"] = "매일" in t
+    t = re.sub(r"(연간|1년|일년|한해|연매출|년매출|연소득|/년|주당|주매출|일주일|한주|매주|/주|하루|일매출|일평균|매일|/일|일당|월매출|월평균|"
+               r"한달|매달|/월|이번달|지난달|저번달|이번주|지난주)(?:에|치|동안|간|마다|기준)?", "", t)
+    t = re.sub(r"^(연|년|주|월)(?:에)?(?=[0-9일이삼사오육륙칠팔구십백천])", "", t)
+    t = re.sub(r"^연(?=[가-힣]{1,5}[0-9])", "", t)
+    t = re.sub(r"(한번|한차례|1번|1회)(?:씩|에)?", "", t)
     t = re.sub(r"^일(?=[0-9])", "", t)
     r["period"] = period
     t = _clean(t)
-    # 「카드 900 + 현금 300」, 「본점 1200 + 2호점 600」처럼 + 로 이은 숫자는 더한다(산수는 도구가 한다)
-    if "+" in t and not re.search(r"(%|퍼센트|프로|퍼)", t):
-        got_parts = []
-        for p in [p for p in t.split("+") if p]:
-            p = re.sub(r"^[0-9]+(?:호점|호|층|번|점)", "", p)
-            p = re.sub(r"^[^0-9일이삼사오육륙칠팔구십백천만억.]+", "", p)
-            g = _read_number_or_range(p, pick)
+    # 「480만-80만」처럼 뒤가 앞보다 작은 빼기 표기는 범위가 아니라 빼기로 읽는다(범위는 낮은 쪽이 먼저 온다)
+    m = re.fullmatch(rf"({KNUM})(?:-|−)({KNUM})", t)
+    if m:
+        a_s, b_s = m.group(1), m.group(2)
+        a, b = korean_number(a_s), korean_number(b_s)
+        if a is not None and b is not None:
+            if re.search("[만억]", b_s) and not re.search("[만억]", a_s) and a < 10_000:
+                a *= 10_000
+            if a > b:
+                t = f"{a_s}빼기{b_s}"
+    t = re.sub(r"에서(.+?)(?:을|를)?(?:빼면|빼고|뺀거|뺀것|뺀|빼서|제외)(?:하면)?$", r"빼기\1", t)
+    # 「카드 900 + 현금 300」, 「본점 1200 + 2호점 600」, 「130 빼기 40」처럼 + 나 빼기로 이은 숫자는 도구가 더하고 뺀다
+    if re.search(r"[+−]|빼기", t) and not re.search(r"(%|퍼센트|프로|퍼)", t):
+        got_parts, signs = [], []
+        sign = 1
+        for tok in [x for x in re.split(r"(\+|−|빼기)", t) if x]:
+            if tok in ("+", "−", "빼기"):
+                sign = 1 if tok == "+" else -1
+                continue
+            p_ = re.sub(r"^[0-9]+(?:호점|호|층|번|점)", "", tok)
+            p_ = re.sub(r"^[^0-9일이삼사오육륙칠팔구십백천만억.]+", "", p_)
+            g = _read_number_or_range(p_, pick)
             if g is None:
                 return r
             got_parts.append(g)
+            signs.append(sign)
+            sign = 1
         with_unit = [bool(re.search("[만억]", g[1])) for g in got_parts]
         vals = [g[0] * 10_000 if (any(with_unit) and not u and g[0] < 10_000) else g[0] for g, u in zip(got_parts, with_unit)]
+        vals = [v * sg for v, sg in zip(vals, signs)]
         total = sum(vals, Fraction(0))
+        if total < 0:
+            return r
+        picked = got_parts[0][1] + "".join((" + " if sg > 0 else " - ") + g[1] for g, sg in zip(got_parts[1:], signs[1:]))
         r.update(state="zero" if total == 0 else "ok", amount=total, low=total, high=total, parts=vals,
-                 picked=" + ".join(g[1] for g in got_parts), unitless=not explicit_won and not any(with_unit))
+                 picked=picked, unitless=not explicit_won and not any(with_unit))
         return r
-    # 퍼센트(매출의 40%, 40프로, 25-28프로)
+    # 퍼센트(매출의 40%, 40프로, 25-28프로), 매출의 절반, 1/3, 4할
+    if re.search(r"매출의?(절반|반)(?:정도|쯤)?$", compact):
+        r.update(state="pct", percent=Fraction(50), low=Fraction(50), high=Fraction(50), picked="절반")
+        return r
+    m = re.search(r"([0-9]+)/([0-9]+)", t)
+    if m and int(m.group(2)) > 0 and "매출" in s:
+        pc = Fraction(int(m.group(1)), int(m.group(2))) * 100
+        r.update(state="pct", percent=pc, low=pc, high=pc, picked=f"{m.group(1)}/{m.group(2)}")
+        return r
+    m = re.fullmatch(r"(?:매출의?)?([0-9])할", t)
+    if m:
+        pc = Fraction(int(m.group(1)) * 10)
+        r.update(state="pct", percent=pc, low=pc, high=pc, picked=f"{m.group(1)}할")
+        return r
     m = re.search(r"([0-9.]+(?:(?:~|∼|〜|-)[0-9.]+)?)(?:%|퍼센트|프로|퍼)", t)
     if m:
         got = _read_number_or_range(m.group(1), pick)
@@ -477,16 +760,327 @@ def _clock(prefix, hh, mm, half) -> Fraction:
     return h
 
 
+NATIVE_HOURS = {"한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10,
+                "열한": 11, "열두": 12, "열세": 13, "열네": 14, "열다섯": 15, "열여섯": 16, "열일곱": 17, "열여덟": 18, "스무": 20}
+WEEK = "월화수목금토일"
+DAY_SPEC = (r"(평일|주중|주말|[월화수목금토일](?:요일)?(?:~|∼|〜|-|부터)[월화수목금토일](?:요일)?(?:까지)?"
+            r"|[월화수목금토일]요일(?:(?:[,·/와과랑및]|이랑|하고|그리고)?[월화수목금토일]요일)*"
+            r"|[월화수목금토일](?:[,·/]?[월화수목금토일])+)")
+OFF_WORDS = r"(?:은|는|엔|에는|에|도|만)?(?:정기)?(?:휴무|쉬|쉼|휴일|노는|놀|안나가|안열|휴점|빼고)"
+BREAK_RE = rf"(?:점심|쉬는시간|휴게시간|휴게|브레이크타임|브레이크|밥먹는시간|식사시간|식사)(?:시간)?(?:은|을|도)?({NUM})시간(?:은|을)?(?:빼고|빼면|제외|뺀|빼서|빼야|쉬|쉼)?"
+
+
+def _day_set(spec: str):
+    spec = spec.replace("요일", "").replace("까지", "")
+    if spec in ("평일", "주중"):
+        return {0, 1, 2, 3, 4}
+    if spec == "주말":
+        return {5, 6}
+    m = re.fullmatch(r"([월화수목금토일])(?:~|∼|〜|-|부터)([월화수목금토일])", spec)
+    if m:
+        a, b = WEEK.index(m.group(1)), WEEK.index(m.group(2))
+        return set(range(a, b + 1)) if a <= b else set(range(a, 7)) | set(range(0, b + 1))
+    chars = re.sub(r"[,·/와과랑및]", "", spec)
+    if re.fullmatch(r"[월화수목금토일]{1,7}", chars):
+        return {WEEK.index(c) for c in chars}
+    return None
+
+
+def _days_label(days: list[int]) -> str:
+    days = sorted(days)
+    if days == [0, 1, 2, 3, 4]:
+        return "평일"
+    if days == [5, 6]:
+        return "주말"
+    if len(days) >= 3 and days == list(range(days[0], days[-1] + 1)):
+        return f"{WEEK[days[0]]}~{WEEK[days[-1]]}"
+    if len(days) == 1:
+        return f"{WEEK[days[0]]}요일"
+    return "·".join(WEEK[d] for d in days)
+
+
+def _clock_span(m) -> Fraction:
+    """시계 시간 구간 하나의 길이. 끝이 시작보다 이르면 12시간씩 넘기고, 「새벽」이면 다음 날로 본다(12시~새벽 2시는 14시간)."""
+    start = _clock(*m.group(1, 2, 3, 4))
+    end = _clock(*m.group(5, 6, 7, 8))
+    if m.group(5) == "새벽" and end <= start:
+        end += 24
+    for _ in range(2):
+        if end <= start:
+            end += 12
+    return end - start
+
+
+def _hours_normalize(t: str) -> str:
+    """일한 시간 글자를 계산하기 쉬운 모양으로 바꾼다: 고유어·한자어 수, 「7시간 반」, 「1시간 20분」, 「30분」, 「일일」."""
+    t = t.replace("일일", "하루")
+    t = re.sub(r"(수업|수강)", "강습", t)
+    t = re.sub(r"(휴무없이|쉬는날없이|휴일없이|쉬지않고|하루도안쉬고|연중무휴|무휴)", "매일", t)
+    t = re.sub(r"(공휴일|명절|빨간날)(?:은|엔|에는)?(?:휴무|쉬어요|쉬고|쉼|쉬)", "", t)
+    for w, n in sorted(NATIVE_HOURS.items(), key=lambda x: -len(x[0])):
+        t = re.sub(w + r"(?=시간|번|회|타임)", str(n), t)
+
+    def sino(m):
+        v = korean_number(m.group(1))
+        return dec_str(v) if v else m.group(1)
+    t = re.sub(r"(?<![가-힣])([일이삼사오육륙칠팔구십백]+)(?=시간|일(?!주|요|했|해|하|당|매|평|간))", sino, t)
+    t = re.sub(r"(?<=[가-힣])([이삼사오육륙칠팔구십][일이삼사오육륙칠팔구십]*)(?=시간)", sino, t)
+    t = re.sub(r"(?<=시간)([일이삼사오육륙칠팔구십]+)(?=일)", sino, t)
+    t = re.sub(rf"({NUM})시간({NUM})분", lambda m: f"{dec_str(round(Fraction(m.group(1)) + Fraction(m.group(2)) / 60, 2))}시간", t)
+    t = re.sub(rf"({NUM})시간반", lambda m: f"{dec_str(Fraction(m.group(1)) + Fraction(1, 2))}시간", t)
+    t = re.sub(rf"(?<![0-9.시])({NUM})분", lambda m: f"{dec_str(round(Fraction(m.group(1)) / 60, 2))}시간", t)
+    return t
+
+
+def _read_total_hours(t: str):
+    """한 달·분기·1년 총시간과 가게 여러 곳 시간의 합. 돌려주는 값: (한 달 시간, 설명) 또는 None."""
+    m = re.fullmatch(rf"(?:한달|월|지난달|이번달|저번달|매달|한달에|월에|한달동안|지난달에)?(?:총)?({NUM})시간", t)
+    if m:
+        return Fraction(m.group(1)), None
+    m = re.fullmatch(rf"(?:[1-4]|이번|지난|저번|한|매)?분기(?:에|동안|당)?(?:총)?({NUM})시간", t)
+    if m:
+        v = Fraction(m.group(1))
+        return round1(v / 3), f"한 분기 {dec_str(v)}시간 ÷ 3달"
+    m = re.fullmatch(rf"(?:1년|일년|연간|연|한해|작년|올해)(?:에|동안|간)?(?:총)?({NUM})시간", t)
+    if m:
+        v = Fraction(m.group(1))
+        return round1(v / 12), f"1년 {dec_str(v)}시간 ÷ 12달"
+    t2 = re.sub(r"(?:(?<=\+)|^)(?!하루|주|매일|평일|주말|주중|월|한달|분기|연|1년|일주일)[가-힣]+?(?:은|는|에서|엔)?(?=[0-9])", "", t)
+    m = re.fullmatch(rf"({NUM})(?:시간)?(?:\+{NUM}(?:시간)?)+", t2)
+    if m:
+        t = t2
+        vals = [Fraction(x) for x in re.findall(NUM, t)]
+        return sum(vals, Fraction(0)), " + ".join(f"{dec_str(v)}시간" for v in vals)
+    return None
+
+
+def _read_schedule(t: str):
+    """요일·쉬는 날·쉬는 시간·두 구간처럼 한 주 일정으로 말한 일한 시간. 읽을 일정 말이 없으면 None.
+    돌려주는 값: read_hours와 같은 모양의 dict. 읽지 못한 요일·휴무 말이 남으면 h는 None이고 unclear가 True."""
+    clocks = list(CLOCK.finditer(t))
+    signal = (re.search(DAY_SPEC, t) or re.search(r"(휴무|쉬|쉼|휴일|일주일에|한주에|주[0-9.]+(?:회|번)|주(?:하루|이틀|사흘)|[0-9]일제|한번에|회당|실제로|새벽|점심|휴게|브레이크|식사|나머지|한달에[0-9.]+(?:번|회))", t)
+              or re.search(BREAK_RE, t) or len(clocks) >= 2)
+    if not signal:
+        return None
+    r = {"h": None, "days": None, "how": None, "default_days": False, "zero": False, "unclear": False}
+    used = []  # 읽은 글자 범위
+
+    def mark(m):
+        used.append(m.span())
+
+    offs: set[int] = set()
+    half_off = Fraction(0)  # 「격주 일요일 휴무」처럼 두 주에 한 번 쉬는 날
+    for m in re.finditer(DAY_SPEC + OFF_WORDS, t):
+        ds = _day_set(m.group(1))
+        if ds is None:
+            continue
+        if t[max(0, m.start() - 2):m.start()] == "격주":
+            half_off += Fraction(len(ds), 2)
+            used.append((m.start() - 2, m.end()))
+            continue
+        offs |= ds
+        mark(m)
+    week_n = re.search(rf"(?:주|일주일에?|한주에?)({NUM})일(?!휴무|쉬|쉼)", t) or re.search(rf"({NUM})일제", t)
+    if week_n:
+        mark(week_n)
+    assign: dict[int, Fraction] = {}
+    groups: list[tuple[set, Fraction, str]] = []
+    bare: set[int] = set()  # 시간 없이 말한 요일(「10:00~22:00 월~토」)
+    for m in re.finditer(DAY_SPEC, t):
+        if any(a <= m.start() < b for a, b in used):
+            continue
+        ds = _day_set(m.group(1))
+        if ds is None:
+            continue
+        after = t[m.end():]
+        mh = re.match(rf"(?:은|는|엔|에는|에|도|만|요|씩)?(?:하루)?({NUM})시간(?:씩)?", after) or \
+            re.match(rf"(?:은|는|엔|에는|에|도|만|요)?(?![월화수목금토일])([가-힣]{{1,6}}?)({NUM})시간(?:씩|더|추가)?", after)
+        if mh and mh.lastindex == 2:
+            if re.search(r"(쉬|휴무|휴일|하루|매일)", mh.group(1)):
+                mh = None
+        if mh:
+            hrs = Fraction(mh.group(mh.lastindex))
+            used.append((m.start(), m.end() + mh.end()))
+        else:
+            mc = CLOCK.match(re.sub(r"^(?:은|는|엔|에는|에|도|만|요)", "", after))
+            if not mc:
+                bare |= ds
+                used.append(m.span())
+                continue
+            hrs = _clock_span(mc)
+            skip = len(after) - len(re.sub(r"^(?:은|는|엔|에는|에|도|만|요)", "", after))
+            used.append((m.start(), m.end() + skip + mc.end()))
+        for d in ds:
+            assign[d] = hrs
+        groups.append((ds, hrs, m.group(1)))
+    rest_m = re.search(rf"나머지(?:는|날은?|요일은?|날)?({NUM})시간", t)
+    if rest_m and assign:
+        for d in range(7):
+            if d not in assign and d not in offs:
+                assign[d] = Fraction(rest_m.group(1))
+        mark(rest_m)
+    brk = Fraction(0)
+    for m in re.finditer(BREAK_RE, t):
+        brk += Fraction(m.group(1))
+        mark(m)
+    lunch = re.search(r"(?:점심|식사)(?:시간)?(?:은|을)?(?:빼고|빼면|제외)", t)
+    if lunch and not brk:
+        brk = Fraction(1)
+        mark(lunch)
+    real = re.search(rf"실제로?(?:일하는|일한)(?:건|거|시간은?|시간)?({NUM})시간", t)
+    if real:
+        mark(real)
+
+    week_off = re.search(rf"주({NUM}|하루|이틀|사흘)(?:일|회|번)?(?:휴무|쉬|쉼)", t)
+    month_off = re.search(rf"(?:한달|월|매달|한달에)에?({NUM}|하루|이틀|사흘)(?:번|회|일)?(?:휴무|쉬|쉼|노는)", t)
+    sessions = re.search(rf"(?:주|일주일에?|한주에?)(?:({NUM})(?:회|번|일)|(하루|이틀|사흘))(?!휴무|쉬|쉼)", t)
+    month_sessions = re.search(rf"(?:한달에?|월)({NUM})(?:번|회)(?!휴무|쉬|쉼)", t)
+    per_session = re.search(rf"(?:한번에|회당|번에|1회|한번)({NUM})시간", t)
+    week_off = re.search(rf"(?:주|일주일에?|한주에?)({NUM}|하루|이틀|사흘)(?:일|회|번)?(?:휴무|쉬|쉼)", t)
+    for m in (week_n, week_off, month_off, sessions, month_sessions, per_session):
+        if m:
+            mark(m)
+    word_n = {"하루": 1, "이틀": 2, "사흘": 3}
+
+    def as_num(x):
+        return Fraction(word_n[x]) if x in word_n else Fraction(x)
+
+    def done(h, days, how):
+        r.update(h=round1(h) if h is not None else None, days=days, how=how)
+        rest = t
+        for a, b in sorted(used, reverse=True):
+            rest = rest[:a] + " " + rest[b:]
+        if re.search(r"(요일|휴무|쉬|쉼|평일|주말|주중)", rest) or re.search(DAY_SPEC, rest):
+            r.update(h=None, how=None, unclear=True)
+        return r
+
+    base_daily = None
+    if assign:
+        tmp = t
+        for a, b in sorted(used, reverse=True):
+            tmp = tmp[:a] + " " * (b - a) + tmp[b:]
+        bm = re.search(rf"하루({NUM})시간", tmp) or (re.search(rf"(?<![0-9.])({NUM})시간", tmp) if week_n else None)
+        if bm:
+            base_daily = Fraction(bm.group(1))
+            mark(bm)
+    if assign and base_daily is not None:
+        if week_n:
+            bd = Fraction(week_n.group(1)) - half_off
+        elif offs or half_off:
+            bd = Fraction(7 - len(offs)) - half_off
+        else:
+            bd = DEFAULT_WEEK_DAYS
+            r["default_days"] = True
+        extra = sum(assign.values(), Fraction(0))
+        parts = [f"주 {dec_str(bd)}일 × 하루 {dec_str(base_daily)}시간"] + [
+            f"{_days_label([d])} {dec_str(assign[d])}시간" for d in sorted(assign)]
+        return done((bd * base_daily + extra) * WEEKS_PER_MONTH, bd * WEEKS_PER_MONTH, "(" + " + ".join(parts) + ") × 4.345주")
+    if assign and (bare - set(assign) - offs):
+        r["unclear"] = True  # 「토요일은 반만」처럼 시간 없이 말한 요일이 남았다
+        return r
+    if assign:
+        for d in offs:
+            assign.pop(d, None)
+        if not assign:
+            return done(None, None, None)
+        weekly = Fraction(0)
+        parts = []
+        by_hours: dict[Fraction, list[int]] = {}
+        for d in sorted(assign):
+            by_hours.setdefault(assign[d], []).append(d)
+        for hrs, days in sorted(by_hours.items(), key=lambda kv: min(kv[1])):
+            eff = hrs - brk if brk and hrs > brk else hrs
+            weekly += eff * len(days)
+            label = _days_label(days)
+            hh = dec_str(eff)
+            parts.append(f"{label} 하루 {hh}시간 × {len(days)}일" if len(days) > 1 else f"{label} {hh}시간")
+        how = "(" + " + ".join(parts) + ") × 4.345주"
+        if brk:
+            how += f", 쉬는 시간 하루 {dec_str(brk)}시간 뺌"
+        return done(weekly * WEEKS_PER_MONTH, len(assign) * WEEKS_PER_MONTH, how)
+    weekly_h = re.search(rf"(?:주|일주일에?|한주에?)({NUM})시간", t)
+    if weekly_h:
+        mark(weekly_h)
+        w = Fraction(weekly_h.group(1))
+        return done(w * WEEKS_PER_MONTH, None, f"주 {dec_str(w)}시간 × 4.345주")
+    def count_of(m):
+        return as_num(m.group(2)) if m.group(2) else Fraction(m.group(1))
+    if sessions and per_session and not week_n:
+        n, hh = count_of(sessions), Fraction(per_session.group(1))
+        return done(n * hh * WEEKS_PER_MONTH, n * WEEKS_PER_MONTH, f"주 {dec_str(n)}회 × 한 번에 {dec_str(hh)}시간 × 4.345주")
+    if month_sessions and per_session:
+        n, hh = Fraction(month_sessions.group(1)), Fraction(per_session.group(1))
+        return done(n * hh, n, f"한 달 {dec_str(n)}회 × 한 번에 {dec_str(hh)}시간")
+    daily = None
+    dtxt = ""
+    if real:
+        daily = Fraction(real.group(1))
+    elif clocks:
+        daily = sum((_clock_span(c) for c in clocks), Fraction(0))
+        for c in clocks:
+            mark(c)
+        dtxt = "·".join(c.group(0) for c in clocks)
+    else:
+        m = re.search(rf"하루({NUM})시간", t) or re.search(rf"({NUM})시간", t)
+        if m:
+            daily = Fraction(m.group(1))
+            mark(m)
+    if daily is None:
+        return done(None, None, None)
+    if brk and daily > brk:
+        daily -= brk
+    if bare and not assign and week_n:
+        r["unclear"] = True  # 「주 6일」과 따로 말한 요일(일요일 재고정리)을 어떻게 더할지 몰라 다시 묻는다
+        return r
+    if bare and not assign:
+        days_ = sorted(d for d in bare if d not in offs)
+        if days_:
+            hh = dec_str(daily)
+            how = f"({_days_label(days_)} 하루 {hh}시간 × {len(days_)}일) × 4.345주"
+            return done(daily * len(days_) * WEEKS_PER_MONTH, len(days_) * WEEKS_PER_MONTH, how)
+    dtext = f"하루 {dec_str(daily)}시간" + (f"({dtxt}, 쉬는 시간 {dec_str(brk)}시간 뺌)" if dtxt and brk else
+                                           (f"({dtxt})" if dtxt else (f"(쉬는 시간 {dec_str(brk)}시간 뺌)" if brk else "")))
+    if week_n:
+        wd = Fraction(week_n.group(1)) - half_off
+    elif sessions:
+        wd = count_of(sessions)
+    elif month_sessions:
+        n = Fraction(month_sessions.group(1))
+        return done(daily * n, n, f"{dtext} × 한 달 {dec_str(n)}번")
+    elif offs or half_off:
+        wd = Fraction(7 - len(offs)) - half_off
+    elif week_off:
+        wd = 7 - as_num(week_off.group(1))
+    else:
+        wd = None
+    if month_off and wd is None:
+        days = EVERYDAY_DAYS - as_num(month_off.group(1))
+        return done(daily * days, days, f"{dtext} × (30.4일 - 쉬는 날 {dec_str(as_num(month_off.group(1)))}일)")
+    if wd is not None and wd > 0:
+        return done(daily * wd * WEEKS_PER_MONTH, wd * WEEKS_PER_MONTH, f"주 {dec_str(wd)}일 × {dtext} × 4.345주")
+    md = re.search(rf"(?<![주0-9.])({NUM})일(?!주)", t)
+    if md:
+        mark(md)
+        d = Fraction(md.group(1))
+        return done(daily * d, d, f"{dtext} × {dec_str(d)}일")
+    if re.search(r"(매일|쉬는날없이|휴무없이|무휴|주7일)", t):
+        return done(daily * EVERYDAY_DAYS, EVERYDAY_DAYS, f"매일 {dtext} × 30.4일")
+    r["default_days"] = True
+    return done(daily * DEFAULT_WEEK_DAYS * WEEKS_PER_MONTH, DEFAULT_WEEK_DAYS * WEEKS_PER_MONTH, f"주 6일 × {dtext} × 4.345주")
+
+
 def read_hours(value) -> dict:
     """일한 시간을 한 달 시간으로 읽는다.
 
-    받는 표기: 260, 260시간, 10*26, 하루 10시간 26일, 10시간씩 26일, 주6일 10시간씩, 매일 12시간,
-    주 60시간, 평일 10시간 주말 13.5시간, 9시부터 6시까지 25일, 10:00~22:00, 수요일 휴무.
+    받는 표기: 260, 260시간, 한 달 260시간, 분기 480시간, 1년 2000시간, 250 + 125, 10*26, 하루 10시간 26일, 10시간씩 26일,
+    주6일 10시간씩, 일주일에 6일, 5일제, 매일 12시간, 주 60시간, 평일 10시간 주말 13.5시간, 월~토 10시간, 화~토 10시간 일요일 6시간,
+    수요일 휴무, 월·화 휴무, 한 달 2번 휴무, 9시부터 6시까지 25일, 10:00~22:00, 12시~새벽 2시, 점심 1시간 빼고,
+    11시~2시·5시~10시, 주3회 한 번에 2시간, 7시간 반, 30분, 열 시간.
     주 단위는 4.345주를 곱해 소수 첫째 자리로 반올림한다. 쉬는 날을 모르면 주 6일로 본다.
     돌려주는 값: h(한 달 시간), days(한 달 일한 날), how(환산 설명), default_days(주 6일로 봤는지),
-    zero(「0시간」처럼 일한 시간이 0이라고 했는지. 이때 h는 None).
+    zero(「0시간」처럼 일한 시간이 0이라고 했는지. 이때 h는 None), unclear(요일·휴무 말을 다 읽지 못해 다시 물어야 하는지).
     """
-    r = {"h": None, "days": None, "how": None, "default_days": False, "zero": False}
+    r = {"h": None, "days": None, "how": None, "default_days": False, "zero": False, "unclear": False}
     if value is None or isinstance(value, bool):
         return r
     if isinstance(value, (int, float)):
@@ -496,9 +1090,31 @@ def read_hours(value) -> dict:
         r["zero"] = v == 0
         return r
     t = str(value).replace(",", "").replace(" ", "")
-    t = re.sub(r"(약|정도|쯤|대략|씩|평균|내외|가량|남짓|동안|근무|일했어요|일해요|일했고|일함)", "", t)
+    t = re.sub(r"(약|정도|쯤|대략|씩|평균|내외|가량|남짓|동안|근무시간|근무|일한시간은?|일했어요|일해요|일했고|일함|일하고|일했습니다|해요|했어요|"
+               r"저는|제가|이상|넘게|총)", "", t)
+    t = re.sub(r"^(?:한|대충|거의)(?=[0-9일이삼사오육륙칠팔구십백])", "", t)
     if t == "":
         return r
+    t = _hours_normalize(t)
+    if "+" in t and not re.fullmatch(rf"({NUM})(?:시간)?(?:\+{NUM}(?:시간)?)+", t):
+        subs = [read_hours(re.sub(r"^(?!하루|주|매일|평일|주말|주중|월|한달|분기|연|1년|일주일)[가-힣]+?(?:은|는|에서|엔)?"
+                                  r"(?=[0-9]|하루|주|매일|평일|주말|주중|월|한달|분기|1년|일주일)", "", x))
+                for x in t.split("+") if x]
+        if len(subs) > 1 and all(x["h"] for x in subs):
+            tot = sum((x["h"] for x in subs), Fraction(0))
+            r.update(h=round1(tot), how=" + ".join(x["how"] or f"{dec_str(x['h'])}시간" for x in subs))
+            return r
+    total = _read_total_hours(t)
+    if total is not None:
+        v, how = total
+        if v > 0:
+            r.update(h=v, how=how)
+        else:
+            r["zero"] = True
+        return r
+    sched = _read_schedule(t)
+    if sched is not None and (sched["h"] is not None or sched["unclear"]):
+        return sched
     week_days = None
     everyday = False
     m = re.search(rf"주({NUM})일", t)
@@ -539,13 +1155,9 @@ def read_hours(value) -> dict:
     clock_text = None
     m = CLOCK.search(t)
     if m:
+        daily = _clock_span(m)
         start = _clock(*m.group(1, 2, 3, 4))
-        end = _clock(*m.group(5, 6, 7, 8))
-        for _ in range(2):
-            if end <= start:
-                end += 12
-        daily = end - start
-        clock_text = f"{_clock_fmt(start)}부터 {_clock_fmt(end)}까지"
+        clock_text = f"{_clock_fmt(start)}부터 {_clock_fmt(start + daily)}까지"
     else:
         m = re.search(rf"하루({NUM})시간", t)
         if m:
@@ -650,6 +1262,12 @@ def read_months(value) -> Fraction | None:
         return (v * 12 if v <= 30 else v) if v > 0 else None
     t = str(value).replace(" ", "").replace(",", "")
     t = re.sub(r"(약|정도|쯤|대략|사용|쓸|예정|동안|이상|생각)", "", t)
+    m = re.search(r"([0-9.일이삼사오육륙칠팔구십]+)년(반)?([0-9일이삼사오육륙칠팔구십]+)(?:개월|달)", t)
+    if m:
+        y, mo = korean_number(m.group(1)), korean_number(m.group(3))
+        if y and mo is not None:
+            v = (y + (Fraction(1, 2) if m.group(2) else 0)) * 12 + mo
+            return v if v > 0 else None
     m = re.search(r"([0-9.일이삼사오육륙칠팔구십]+)(개월|달)", t)
     if m:
         v = korean_number(m.group(1))
@@ -738,7 +1356,8 @@ def bar_table(sales_won: int, cost_rows: list, extra_rows: list, final_label: st
 
 
 def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, monthly_rows, h, fam, share_rd,
-                       one_time_rows, one_time_none, principal_rows, principal_none, confirmed) -> tuple[list[str], int, int]:
+                       one_time_rows, one_time_none, principal_rows, principal_none, confirmed,
+                       franchise: bool = False) -> tuple[list[str], int, int]:
     """꼼꼼 점검표. monthly_rows: [(이름, 금액 또는 None)]. 돌려주는 값: (줄, 빈칸 수, 모름 수).
     「다 말했어요」(confirmed)면 빈칸은 없는 것으로 본다."""
     items = list(CHECKLISTS.get(industry or "") or DEFAULT_CHECKLIST)
@@ -746,7 +1365,13 @@ def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, month
         items.append(DELIVERY_ITEM)
     if staff:
         items.append(STAFF_ITEM)
+    if franchise:
+        items.append(FRANCHISE_ITEM)
     items += [TAX_ITEM, FIXED_ITEM]
+    # 몇 달 치 재료·재고를 한 번에 산 돈은 나눈 금액으로 재료·원가 칸에도 적는다
+    monthly_rows = list(monthly_rows) + [
+        (f"{n} 나눔", rhu(Fraction(total) / months)) for n, total, months in one_time_rows
+        if total is not None and months and (_in_group("원가", [n.replace(" ", "")]) or _in_group("재료", [n.replace(" ", "")]))]
     if (vat or "").strip() != "별도":
         items.append("부가세 낼 몫")
     items.append("종합소득세·건보료·국민연금 낼 몫")
@@ -929,16 +1554,28 @@ def calculate(
             if wd != rd["weekday"] or we != rd["weekend"]:
                 (mixed_items if flag["mixed"] else man_items).append(f"{label} {rd['picked']}")
             amt = rhu((wd * 5 + we * 2) * WEEKS_PER_MONTH)
+            if wd == 0 or we == 0:
+                part_ = f"주말 하루 {won(rhu(we))} × 2일" if wd == 0 else f"평일 하루 {won(rhu(wd))} × 5일"
+                reads.append(f"{josa(label, '은', '는')} {part_}을 한 주로 보고 4.345주를 곱해 {won(amt)}으로 계산했어요.")
+                return amt
             reads.append(f"{josa(label, '은', '는')} 평일 하루 {won(rhu(wd))} × 5일, 주말 하루 {won(rhu(we))} × 2일을 한 주로 보고 "
                          f"4.345주를 곱해 {won(amt)}으로 계산했어요.")
             return amt
         v = man(rd["amount"])
         if v != rd["amount"]:
             (mixed_items if flag["mixed"] else man_items).append(f"{label} {rd['picked']}")
+        topic = josa(label, "은", "는")
+        if rd.get("how"):
+            how = rd["how"] if "=" in rd["how"] else f"{rd['how']} = {won(rhu(v))}"
+            reads.append(f"{topic} {how}으로 계산했어요.")
+            return rhu(v)
         tag = ""
         if rd["ranged"]:
             tag = "(범위 중 " + ("낮은" if rd["amount"] == rd["low"] else "높은") + " 쪽)"
-        topic = josa(label, "은", "는")
+        if rd["period"] == "day" and rd.get("everyday"):
+            amt = rhu(v * EVERYDAY_DAYS)
+            reads.append(f"{topic} 매일 {won(rhu(v))}{tag} × 한 달 30.4일 = {won(amt)}으로 계산했어요.")
+            return amt
         if rd["period"] == "day":
             if state["days"] is None:
                 state["days"] = DEFAULT_WEEK_DAYS * WEEKS_PER_MONTH
@@ -949,6 +1586,19 @@ def calculate(
         if rd["period"] == "week":
             amt = rhu(v * WEEKS_PER_MONTH)
             reads.append(f"{topic} 한 주 {won(rhu(v))}{tag} × 4.345주 = {won(amt)}으로 계산했어요.")
+            return amt
+        if rd["period"] == "biweek":
+            amt = rhu(v * WEEKS_PER_MONTH / 2)
+            reads.append(f"{topic} 격주 {won(rhu(v))}{tag} × 4.345주 ÷ 2 = {won(amt)}으로 계산했어요.")
+            return amt
+        if rd["period"] == "months" and rd.get("months"):
+            n = rd["months"]
+            amt = rhu(v / n)
+            if n == Fraction(1, 2):
+                reads.append(f"{topic} 보름 {won(rhu(v))}{tag} × 2 = {won(amt)}으로 계산했어요.")
+                return amt
+            span = "반기(6달)" if n == 6 else f"{n}달"
+            reads.append(f"{topic} {span} {won(rhu(v))}{tag} ÷ {n}달 = {won(amt)}으로 계산했어요.")
             return amt
         if rd["period"] == "quarter":
             amt = rhu(v / 3)
@@ -962,7 +1612,9 @@ def calculate(
             reads.append(f"{topic} 범위 중 " + ("낮은" if rd["amount"] == rd["low"] else "높은") + f" 쪽인 {won(rhu(v))}으로 계산했어요.")
         if rd.get("parts") and len(rd["parts"]) > 1 and rd["amount"]:
             factor = Fraction(v) / rd["amount"]
-            reads.append(f"{topic} {' + '.join(won(rhu(p * factor)) for p in rd['parts'])} = {won(rhu(v))}으로 계산했어요.")
+            shown = won(rhu(rd["parts"][0] * factor)) + "".join(
+                (" + " if p_ >= 0 else " - ") + won(rhu(abs(p_) * factor)) for p_ in rd["parts"][1:])
+            reads.append(f"{topic} {shown} = {won(rhu(v))}으로 계산했어요.")
         return rhu(v)
 
     if not sales_ok and not net_ok:
@@ -1031,6 +1683,11 @@ def calculate(
                 time_value_total = c.get("amount")
             continue
         rd = read_amount(c.get("amount"), "high")
+        mh = re.search(r"([0-9]+)명", name)
+        if rd.get("how") and rd["state"] == "ok" and mh and "명" not in rd["how"] and int(mh.group(1)) > 1:
+            # 「알바 2명」처럼 이름에 사람 수가 있고 금액은 한 사람 단가 × 시간이면 사람 수를 곱한다
+            n_ = int(mh.group(1))
+            rd = dict(rd, amount=rd["amount"] * n_, how=rd["how"].split(" = ")[0] + f" × {n_}명")
         if kind == "one_time":
             if rd["state"] == "zero":
                 one_time_none = True
@@ -1042,8 +1699,9 @@ def calculate(
                 cash_rows.append((f"{name} 나눔", monthly, i))
                 amortized_sum += monthly
                 span = f"{dec_str(months / 12)}년({dec_str(months)}달)" if months % 12 == 0 else f"{dec_str(months)}달"
-                reads.append(f"{name} {won(total)}은 {span}으로 나눠 한 달 {won(monthly)}을 비용에 넣었어요. "
-                             "이번 달 통장에서 나간 돈은 아니에요.")
+                ro = "로" if span.endswith("달") else "으로"
+                reads.append(f"{name} {won(total)}은 {span}{ro} 나눠 한 달 {won(monthly)}을 비용에 넣었어요. "
+                             f"이번 달에 한 번에 냈다면 통장에서는 {won(total)}이 빠져요.")
             one_time_rows.append((name, total, months))
             continue
         if kind == "loan_principal":
@@ -1117,7 +1775,10 @@ def calculate(
         elif daily is None and h > HOURS_DAY_MAX * EVERYDAY_DAYS:
             hours_note = (f"일한 시간이 한 달 {dec_str(h)}시간이에요. 쉬는 날 없이 하루 {HOURS_DAY_MAX}시간씩 일해도 "
                           f"{dec_str(round1(HOURS_DAY_MAX * EVERYDAY_DAYS))}시간이에요.")
-        if hours_note:
+        if not hours_note and 0 < h < SHORT_HOURS:
+            hours_note = (f"일한 시간이 한 달 {dec_str(h)}시간으로 짧아 실제 시급이 크게 나올 수 있어요. 재고 채우기, 청소, 고장 대응, "
+                          "장보기, 정산처럼 매장 밖에서 쓴 시간도 넣었는지 확인해 주세요. 위 결과는 말씀하신 시간 그대로 계산한 값이에요.")
+        elif hours_note:
             hours_note += (" 가게 문을 연 시간이 아니라 사장님이 직접 일한 시간인지 확인해 주세요. "
                            "알바나 가족과 교대한다면 사장님 시간만 이어서 말해 주세요(예: 「매일 12시간」). "
                            "위 결과는 말씀하신 시간 그대로 계산한 값이에요.")
@@ -1150,7 +1811,9 @@ def calculate(
 
     # 판정 보류: 비용이 없거나 주요 비용이 빠졌거나 금액을 모르거나, 한 번에 낸 돈을 나눌 기간을 모를 때(normal 모드)
     hold_reason = ""
-    known_names = [n.replace(" ", "") for n, a in monthly_rows if a is not None]
+    known_names = [n.replace(" ", "") for n, a in monthly_rows if a is not None] + [
+        n.replace(" ", "") for n, total, months in one_time_rows if total is not None and months
+        and (_in_group("원가", [n.replace(" ", "")]) or _in_group("재료", [n.replace(" ", "")]))]
     unknown_names = [n.replace(" ", "") for n in unknown]
     no_costs = mode == "normal" and not is_example and not cash_rows and not unknown
     if mode == "normal" and not is_example and not no_costs:
@@ -1190,13 +1853,17 @@ def calculate(
                 hold_reason = (f"{hold_reason} {', '.join(extras)}도 있어요." if hold_reason
                                else f"{', '.join(extras)}이 있어 양호·적자 판정은 미뤘어요.")
 
+    sure_deficit = bool(hold_reason) and mode == "normal" and before < 0
+    if sure_deficit:
+        hold_reason = ""
     given_names = known_names + unknown_names
     staff = _in_group("인건비", given_names)
+    franchise = any(w in (business_type or "") for w in FRANCHISE_WORDS)
     ck_lines: list[str] = []
     if thorough:
         ck_lines, blanks, unknowns_ck = thorough_checklist(
             industry, delivery, staff, vat, sales_won, net_won if sales_won is None else None, monthly_rows, h_ck,
-            (fh, fam_none), share_rd, one_time_rows, one_time_none, principal_rows, principal_none, costs_confirmed)
+            (fh, fam_none), share_rd, one_time_rows, one_time_none, principal_rows, principal_none, costs_confirmed, franchise)
         parts = ([f"빈칸 {blanks}개"] if blanks else []) + ([f"모름 {unknowns_ck}개"] if unknowns_ck else [])
         hold_reason = f"꼼꼼 점검표에 {'와 '.join(parts)}가 있어 양호·적자 판정은 미뤘어요." if parts else ""
     show_verdict_after = mode == "normal" and not hold_reason
@@ -1267,6 +1934,8 @@ def calculate(
             missing_items.append(STAFF_ITEM)
         if industry == "동네 가게·카페·음식점" and delivery and not _is_given(DELIVERY_ITEM, given_names):
             missing_items.append(DELIVERY_ITEM)
+        if franchise and not _is_given(FRANCHISE_ITEM, given_names):
+            missing_items.append(FRANCHISE_ITEM)
     elif not _is_given(STAFF_ITEM, given_names):
         missing_items.append(f"{STAFF_ITEM}(직원이 있으면)")
     for item in SET_ASIDE_ITEMS:
@@ -1284,10 +1953,11 @@ def calculate(
         if known_p:
             names = ", ".join(f"{n} {won(a)}" for n, a in known_p)
             if with_bank and not thorough:
-                extra = (f" 한 번에 낸 돈 나눔 {won(amortized_sum)}은 이번 달 통장에서 나간 돈이 아니라 빼지 않았어요."
+                extra = (f" 한 번에 낸 돈 나눔 {won(amortized_sum)}은 이번 달에 낸 돈이 아니라고 보고 빼지 않았어요."
                          if amortized_sum else "")
+                whose = "가게 전체 " if share is not None else ""
                 lines.append(f"{names}은 빌린 돈을 갚는 거라 비용에 넣지 않았어요. 통장에서는 나가는 돈이라, "
-                             f"원금까지 빼면 이번 달 통장에 {won(abs(bank))}이 {verb}.{extra}")
+                             f"원금까지 빼면 이번 달 {whose}통장에 {won(abs(bank))}이 {verb}.{extra}")
             else:
                 lines.append(f"{names}은 빌린 돈을 갚는 거라 손익 비용에 넣지 않았어요.")
         for n, a in principal_rows:
@@ -1306,12 +1976,13 @@ def calculate(
                              f"몇 년 쓰실지 알려 주시면(예: 「{n} 5년」) 달마다 나눠 넣어요.")
         if with_bank and thorough and (principal_sum or amortized_sum):
             if amortized_sum and principal_sum:
-                how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더하고 대출 원금 {won(principal_sum)}을 빼서"
+                how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더하고(이번 달에 낸 돈이 아니라고 보고) 대출 원금 {won(principal_sum)}을 빼서"
             elif amortized_sum:
-                how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더해"
+                how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더해(이번 달에 낸 돈이 아니라고 보고)"
             else:
                 how = f"대출 원금 {won(principal_sum)}을 빼서"
-            lines.append(f"**통장 기준**: 위 계산은 손익 기준이에요. 통장 기준으로는 {how} 이번 달 통장에 {won(abs(bank))}이 {verb}.")
+            whose = "가게 전체 " if share is not None else ""
+            lines.append(f"**통장 기준**: 위 계산은 손익 기준이에요. 통장 기준으로는 {how} 이번 달 {whose}통장에 {won(abs(bank))}이 {verb}.")
         if (vat or "").strip() == "포함" and not _is_given("부가세 낼 몫", given_names):
             lines.append("매출이 부가세 포함 금액이라, 부가세 낼 몫을 빼면 실제로는 이보다 덜 남아요.")
         return lines
@@ -1395,6 +2066,11 @@ def calculate(
             if after_p is not None:
                 pshare = f"(매출의 {after_p}%, {grade(after_p)})" if show_verdict_after else f"(매출의 {after_p}%)"
             out.append(f"내 시간 값 {won(time_value)}{how}{fam_txt}까지 치면 {won(abs(after))}이 {verb}{pshare}.")
+    elif hr.get("unclear"):
+        out.append(
+            "일한 시간에서 요일이나 쉬는 날을 다 읽지 못했어요. "
+            "「화~토 10시간, 일요일 6시간, 월요일 휴무」처럼 요일과 하루 시간을 같이 이어서 말해 주세요."
+        )
     else:
         out.append(
             "내 시간 값이 포함이 안 돼 있으면, 현금만 보고 남는 줄 알기 쉬워요. "
@@ -1455,7 +2131,9 @@ def calculate(
         elif costs_confirmed:
             out.append("말씀하신 비용이 전부라고 보고 계산했어요.")
         elif missing_items:
-            if mode == "normal":
+            if mode == "normal" and before < 0:
+                out.append("**빠진 비용이 있으면 실제로는 이보다 더 모자라요.**")
+            elif mode == "normal":
                 out.append("**빠진 비용이 있으면 실제로는 이보다 덜 남아요.**")
                 out.append(f"혹시 이것도 나가요? {', '.join(missing_items)}")
             else:
