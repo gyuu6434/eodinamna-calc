@@ -33,7 +33,7 @@ class Cost(BaseModel):
     name: Annotated[str, Field(description="비용 이름. 사장님이 쓴 말 그대로의 글자. 예: 식재료, 월세, 광고비")]
     amount: Annotated[
         str,
-        Field(description="금액. 사장님이 쓴 표기 그대로의 글자. 예: 420, 420만, 4,200,000, 오백, 300~350, 매출의 40%, 주 90만, 재료 300 + 200, 0, 모름"),
+        Field(description="금액. 사장님이 쓴 표기 그대로의 글자. 예: 420, 420만, 4,200,000, 오백, 300~350, 매출의 40%, 주 90만, 분기 1200, 재료 300 + 200, 0, 모름, 이미 빠짐(매출로 말한 입금액에서 이미 빠진 수수료)"),
     ]
     kind: Annotated[
         Literal["monthly", "one_time", "loan_principal", "deposit", "owner_pay"],
@@ -62,10 +62,10 @@ class Cost(BaseModel):
     annotations=READ_ONLY,
 )
 def calculate_profit(
-    sales: Annotated[str, Field(description="지난달 매출. 사장님이 쓴 표기 그대로의 글자. 하루·한 주·1년 매출은 기간 말을 포함하고(하루 40만, 주 250만, 1년 1억 5천), 평일·주말을 나눈 매출은 나눈 그대로(평일 100만 주말 150만). 모르면 빈 글자.")] = "",
+    sales: Annotated[str, Field(description="지난달 매출. 사장님이 쓴 표기 그대로의 글자. 하루·한 주·분기·1년 매출은 기간 말을 포함하고(하루 40만, 주 250만, 분기 3600, 1년 1억 5천), 평일·주말을 나눈 매출은 나눈 그대로(평일 100만 주말 150만). 모르면 빈 글자.")] = "",
     costs: Annotated[list[Cost], Field(description="비용 목록. 사장님 시간 값은 비용이 아니라 hours로 계산해요.")] = [],
     business_type: Annotated[str, Field(description="업종. 예: 동네 카페, 스마트스토어, 공방, 강의. 모르면 빈 글자.")] = "",
-    hours: Annotated[str, Field(description="사장님이 지난달 일한 시간(장보기·준비·정산 포함). 사장님이 쓴 표기 그대로의 글자. 예: 260시간, 하루 10시간 26일, 주6일 10시간씩, 매일 12시간, 9시부터 6시까지 25일, 평일 10시간 주말 13시간. 모르면 빈 글자.")] = "",
+    hours: Annotated[str, Field(description="사장님이 지난달 일한 시간(장보기·준비·정산 포함). 사장님이 쓴 표기 그대로의 글자. 예: 260시간, 하루 10시간 26일, 주6일 10시간씩, 매일 12시간, 9시부터 6시까지 25일, 평일 10시간 주말 13시간, 0시간. 모르면 빈 글자.")] = "",
     hourly_rate: Annotated[str, Field(description="사장님이 정한 시간당 금액. 말하지 않았으면 빈 글자이고, 그때는 2026년 최저시급으로 계산해요.")] = "",
     time_value_total: Annotated[str, Field(description="사장님이 직접 말한 시간 값 합계 금액. 없으면 빈 글자.")] = "",
     vat: Annotated[str, Field(description="매출의 부가세 포함 여부: 포함, 별도, 모름")] = "모름",
