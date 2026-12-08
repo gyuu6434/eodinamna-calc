@@ -138,11 +138,16 @@ ITEM_ALIASES: dict[str, tuple[str, ...]] = {
     "기계 렌탈·수리": ("렌탈", "기계", "수리", "키오스크", "결제기", "세탁기", "건조기", "정수기"),
     "본사·가맹 수수료": ("본사", "가맹", "로열티", "프차"),
     "직원 4대보험·퇴직금 적립": ("4대보험", "사대보험", "퇴직금", "퇴직"),
-    "배달 수수료·배달비": ("배달", "중개", "배민", "쿠팡이츠", "요기요", "라이더"),
+    "배달앱 수수료": ("배민", "쿠팡이츠", "요기요", "중개", "배달앱", "배달수수료", "앱수수료"),
+    "배달비(가게 부담)": ("배달비", "배달대행", "대행비", "라이더", "배달료", "가게부담", "배달팁"),
     "부가세 낼 몫": ("부가세", "부가가치세"),
     "종합소득세·건보료·국민연금 낼 몫": ("소득세", "종소세", "건보", "건강보험", "국민연금", "연금", "지방세"),
     "대출이자·보험·인터넷 같은 고정비": ("이자", "대출", "보험", "인터넷", "통신", "보안", "세스코", "방역", "캡스"),
     "세무 기장료": ("기장", "세무사", "세무", "회계"),
+}
+# 별칭은 걸리지만 다른 항목인 이름(「4대보험」의 「보험」은 고정비 보험이 아니다)
+ITEM_EXCLUDES: dict[str, tuple[str, ...]] = {
+    "대출이자·보험·인터넷 같은 고정비": ("4대보험", "사대보험", "퇴직", "건강보험", "고용보험", "산재보험"),
 }
 
 # 비용의 성격(costs의 kind). monthly만 달마다 나가는 비용으로 더하고, 나머지는 따로 다룬다(결정로그 17번).
@@ -163,14 +168,17 @@ DEDUCTED_WORDS = ("이미빠", "이미뺀", "이미뺐", "이미떼", "이미뗀
 DEDUCTED_RE = re.compile("|".join(r"\s*".join(map(re.escape, w)) + "[가-힣]*" for w in DEDUCTED_WORDS))
 # 정산금(입금액)에서 빠질 수 있는 비용 이름. 매출로 계산할 때 이 말이 없는 비용의 「이미 빠짐」은 남는 돈을 말하던 때의 표시로 본다
 SETTLEMENT_WORDS = ("수수료", "정산", "플랫폼", "배달", "배민", "쿠팡", "요기요", "광고", "결제", "카드", "중개", "마켓", "스토어",
-                    "쿠폰", "할인", "포인트", "반품", "PG")
+                    "쿠폰", "할인", "포인트", "반품", "PG", "원천", "징수", "3.3", "본사", "가맹", "로열티")
+# 가맹점이면 본사가 정산금에서 상품 매입도 떼고 보낸다
+FRANCHISE_SETTLEMENT_WORDS = ("매입", "상품", "물건", "발주")
 HOURS_DAY_MAX = 16  # 하루 이보다 길게 일했다고 하면 사장님이 직접 일한 시간인지 확인을 부탁한다(판단 기준, 통계 아님)
 SHORT_HOURS = 40  # 한 달 이보다 짧게 일했다고 하면 매장 밖에서 쓴 시간도 넣었는지 확인을 부탁한다(판단 기준, 통계 아님)
 WAGE_HIGH_TIMES = 10  # 실제 시급이 최저시급의 이 배수를 넘으면 숫자에 0이 더 붙거나 빠지지 않았는지 확인을 부탁한다
 
 # 현장 글 댓글이 많이 짚은 빠진 비용(2026-12-05 아프니까 사장이다 29개 글). 짚은 횟수 순.
 STAFF_ITEM = "직원 4대보험·퇴직금 적립"
-DELIVERY_ITEM = "배달 수수료·배달비"
+DELIVERY_ITEM = "배달앱 수수료"  # 배달하는 음식점의 주요 비용(없으면 판정 보류)
+DELIVERY_COST_ITEM = "배달비(가게 부담)"
 SET_ASIDE_ITEMS = ["부가세 낼 몫", "종합소득세·건보료·국민연금 낼 몫", "대출이자·보험·인터넷 같은 고정비"]
 
 # 판정을 미룰지 보는 주요 비용 묶음
@@ -179,7 +187,7 @@ GROUP_WORDS: dict[str, tuple[str, ...]] = {
     "임대료": ("임대", "월세", "임차", "렌트", "자리세", "자릿세"),
     "인건비": ("인건비", "알바", "직원", "급여", "월급", "아르바이트", "파트", "인력"),
     "플랫폼 수수료": ("수수료", "플랫폼", "중개"),
-    "배달": ("배달", "중개", "배민", "쿠팡이츠", "요기요", "라이더"),
+    "배달": ("배민", "쿠팡이츠", "요기요", "중개", "배달앱", "배달수수료", "앱수수료"),  # 배달비(라이더)만으로는 앱 수수료를 말한 게 아니다
     "재료": ("재료",),
 }
 REQUIRED: dict[str, list[tuple[str, str]]] = {
@@ -399,6 +407,18 @@ def _read_product(t: str):
     받는 표기: 건당 3300원 880건, 건당 1500 하루 40건, 시급 11000 하루 9시간 주7일, 시급 1만 주 20시간 2명,
     수업당 3.5만 90시간, 1인당 250 3명, 일당 10만 20일, 3300원씩 880건, 40만×25, 880건 × 3300원.
     돌려주는 값: (한 달 금액, 환산 설명, 「만」 없이 적은 곱이라 만 규칙을 더 볼지) 또는 None."""
+    # 「하루 40 15일」, 「하루 평균 40만 원 장사한 날 15일」, 「하루 40 × 15일」: 하루 금액 × 장사한 날 수
+    m = re.fullmatch(r"(?:매출)?(?:평균)?(?:하루|일평균|일매출)(?:매출|평균)*([0-9.]+(?:천|만)?)(만원|원)?(?:정도|쯤|가량|꼴)?\|?[×xX*✕]?"
+                     r"(?:장사한날|장사날|장사일|영업한날|영업일|일한날|문연날)?(?:은|는|이|가|수)?\|?([0-9]+)일(?:정도|쯤|간|동안|뿐|만|장사|영업)?", t)
+    if m:
+        v = korean_number(m.group(1))
+        if v is not None and v > 0:
+            if m.group(2) == "만원" and not m.group(1).endswith("만"):
+                v *= 10_000
+            unitless = m.group(2) is None and not re.search(r"[만천]", m.group(1))
+            n = Fraction(int(m.group(3)))
+            how = f"하루 {m.group(1)}{m.group(2) or ''} × {dec_str(n)}일"
+            return v * n, (how if unitless else f"하루 {won(rhu(v))} × {dec_str(n)}일 = {won(rhu(v * n))}"), unitless
     if re.search(r"[×xX*✕]", t):
         parts = [p for p in re.split(r"[×xX*✕]", t) if p]
         if len(parts) < 2:
@@ -982,6 +1002,9 @@ def _read_schedule(t: str):
     if assign and (bare - set(assign) - offs):
         r["unclear"] = True  # 「토요일은 반만」처럼 시간 없이 말한 요일이 남았다
         return r
+    if assign and 6 in assign and 5 not in assign and 5 not in offs and any(d in assign for d in range(5)):
+        r["unclear"] = True  # 「평일 10시간 일요일 6시간」처럼 일요일은 말했는데 토요일이 빠지면 토요일을 쉬는지 몰라 다시 묻는다
+        return r
     if assign:
         for d in offs:
             assign.pop(d, None)
@@ -1230,7 +1253,8 @@ def _is_given(item: str, given: list[str]) -> bool:
     """체크리스트 항목이 사장님이 적은 비용 이름(공백 뺀 것) 중 하나와 같은 비용인지."""
     tokens = [t for t in item.replace(" ", "").split("·") if len(t) >= 2]
     tokens += list(ITEM_ALIASES.get(item, ()))
-    return any(any(t in g for t in tokens) for g in given)
+    skip = ITEM_EXCLUDES.get(item, ())
+    return any(any(t in g for t in tokens) for g in given if not any(x in g for x in skip))
 
 
 def _in_group(group: str, names: list[str]) -> bool:
@@ -1367,7 +1391,7 @@ def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, month
     「다 말했어요」(confirmed)면 빈칸은 없는 것으로 본다."""
     items = list(CHECKLISTS.get(industry or "") or DEFAULT_CHECKLIST)
     if industry == "동네 가게·카페·음식점" and delivery:
-        items.append(DELIVERY_ITEM)
+        items += [DELIVERY_ITEM, DELIVERY_COST_ITEM]
     if staff:
         items.append(STAFF_ITEM)
     if franchise:
@@ -1382,8 +1406,11 @@ def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, month
     items.append("종합소득세·건보료·국민연금 낼 몫")
     assigned: dict[str, list] = {it: [] for it in items}
     others = []
+    # 「직원 4대보험·퇴직금 적립」처럼 넓은 칸(직원·알바 인건비)과 좁은 칸에 다 걸리는 이름은 좁은 칸에 먼저 넣는다
+    specific = [it for it in (STAFF_ITEM, "부가세 낼 몫", "종합소득세·건보료·국민연금 낼 몫", TAX_ITEM, FRANCHISE_ITEM) if it in items]
+    match_order = specific + [it for it in items if it not in specific]
     for name, amount in monthly_rows:
-        for it in items:
+        for it in match_order:
             if _is_given(it, [name.replace(" ", "")]):
                 assigned[it].append((name, amount))
                 break
@@ -1513,6 +1540,12 @@ def calculate(
     hr = read_hours(hours)
     h = hr["h"]
     h_ck = Fraction(0) if hr["zero"] else h  # 점검표에 적을 시간(「0시간」이면 0)
+    # 「수요일 휴무」처럼 가게가 쉬는 요일. 평일·주말로 나눠 말한 매출에서 그 요일을 뺀다(「쉬어요」는 사장님만 쉬는 날일 수 있어 넣지 않는다)
+    closed: set = set()
+    ht = re.sub(r"\s+", "", str(hours or ""))
+    for m_off in re.finditer(DAY_SPEC + r"(?:은|는|엔|에는|에|도|만)?(?:정기)?(?:휴무|휴일|휴점|안열)", ht):
+        if "격주" not in ht[max(0, m_off.start() - 3):m_off.start()]:
+            closed |= _day_set(m_off.group(1)) or set()
     state = {"days": hr["days"], "default_days": hr["default_days"]}
     fr = read_hours(family_hours)
     fh = fr["h"]
@@ -1558,12 +1591,14 @@ def calculate(
             wd, we = man(rd["weekday"]), man(rd["weekend"])
             if wd != rd["weekday"] or we != rd["weekend"]:
                 (mixed_items if flag["mixed"] else man_items).append(f"{label} {rd['picked']}")
-            amt = rhu((wd * 5 + we * 2) * WEEKS_PER_MONTH)
+            wd_n, we_n = 5 - len(closed & {0, 1, 2, 3, 4}), 2 - len(closed & {5, 6})
+            amt = rhu((wd * wd_n + we * we_n) * WEEKS_PER_MONTH)
+            off_ = f"({_days_label(sorted(closed))} 휴무 빼고)" if closed else ""
             if wd == 0 or we == 0:
-                part_ = f"주말 하루 {won(rhu(we))} × 2일" if wd == 0 else f"평일 하루 {won(rhu(wd))} × 5일"
-                reads.append(f"{josa(label, '은', '는')} {part_}을 한 주로 보고 4.345주를 곱해 {won(amt)}으로 계산했어요.")
+                part_ = f"주말 하루 {won(rhu(we))} × {we_n}일" if wd == 0 else f"평일 하루 {won(rhu(wd))} × {wd_n}일"
+                reads.append(f"{josa(label, '은', '는')} {part_}{off_}을 한 주로 보고 4.345주를 곱해 {won(amt)}으로 계산했어요.")
                 return amt
-            reads.append(f"{josa(label, '은', '는')} 평일 하루 {won(rhu(wd))} × 5일, 주말 하루 {won(rhu(we))} × 2일을 한 주로 보고 "
+            reads.append(f"{josa(label, '은', '는')} 평일 하루 {won(rhu(wd))} × {wd_n}일, 주말 하루 {won(rhu(we))} × {we_n}일{off_}을 한 주로 보고 "
                          f"4.345주를 곱해 {won(amt)}으로 계산했어요.")
             return amt
         v = man(rd["amount"])
@@ -1642,6 +1677,12 @@ def calculate(
         return {"status": "need_input", "missing": ["매출"], "result_text": text}
 
     sales_won = month_amount(s_rd, "매출", True) if sales_ok else None
+    # 「780 빼기 200」처럼 매출에서 뺀 미리 받은 돈(정액권·선납). 손익에서는 빼지만 통장에는 들어온 돈이라 통장 기준에 더한다
+    deferred = 0
+    if sales_won and s_rd.get("parts"):
+        neg_sum, net_sum = sum(-x for x in s_rd["parts"] if x < 0), sum(s_rd["parts"])
+        if neg_sum and net_sum > 0:
+            deferred = rhu(Fraction(sales_won) * neg_sum / net_sum)
     if sales_ok and s_rd["approx"]:
         notes.append("매출에 「약」이 있어, 적힌 숫자로 계산했어요.")
     if sales_won is not None and sales_won <= 0:
@@ -1694,7 +1735,8 @@ def calculate(
             # 「알바 2명」처럼 이름에 사람 수가 있고 금액은 한 사람 단가 × 시간이면 사람 수를 곱한다
             n_ = int(mh.group(1))
             rd = dict(rd, amount=rd["amount"] * n_, how=rd["how"].split(" = ")[0] + f" × {n_}명")
-        if rd["deducted"] and net_won is None and not any(w in name for w in SETTLEMENT_WORDS):
+        franchise_settle = any(w in (business_type or "") for w in FRANCHISE_WORDS) and any(w in name for w in FRANCHISE_SETTLEMENT_WORDS)
+        if rd["deducted"] and net_won is None and not any(w in name for w in SETTLEMENT_WORDS) and not franchise_settle:
             # 매출로 계산하는데 월세·재료비처럼 입금액에서 빠질 수 없는 비용이 「이미 빠짐」이면, 남는 돈을 말하던 때의 표시가
             # 남은 것이다. 말없이 0원으로 보고 판정을 내지 않도록 같이 적힌 금액으로 넣고, 금액이 없으면 금액 모름으로 본다
             rest = DEDUCTED_RE.sub(" ", str(c.get("amount") or "")).strip()
@@ -1958,8 +2000,8 @@ def calculate(
         missing_items = [n for n in order if not _is_given(n, given_names)]
         if staff and not _is_given(STAFF_ITEM, given_names):
             missing_items.append(STAFF_ITEM)
-        if industry == "동네 가게·카페·음식점" and delivery and not _is_given(DELIVERY_ITEM, given_names):
-            missing_items.append(DELIVERY_ITEM)
+        if industry == "동네 가게·카페·음식점" and delivery:
+            missing_items += [it for it in (DELIVERY_ITEM, DELIVERY_COST_ITEM) if not _is_given(it, given_names)]
         if franchise and not _is_given(FRANCHISE_ITEM, given_names):
             missing_items.append(FRANCHISE_ITEM)
     elif not _is_given(STAFF_ITEM, given_names):
@@ -1974,8 +2016,13 @@ def calculate(
         """비용이 아닌 돈(대출 원금, 보증금, 사장님이 가져가는 돈)과 나눌 기간을 모르는 한 번에 낸 돈, 부가세 포함 안내."""
         lines: list[str] = []
         known_p = [(n, a) for n, a in principal_rows if a is not None]
-        bank = before + amortized_sum - principal_sum
+        bank = before + amortized_sum - principal_sum + deferred
         verb = "남아요" if bank >= 0 else "모자라요"
+        dtxt = f" 매출에서 뺀 미리 받은 돈 {won(deferred)}은 통장에는 들어온 돈이라 통장 기준에 더했어요." if deferred else ""
+        if deferred and not known_p and with_bank and not thorough:
+            whose = "가게 전체 " if share is not None else ""
+            lines.append(f"매출에서 뺀 미리 받은 돈 {won(deferred)}은 이번 달 몫이 아니라 손익에서 뺐어요. 통장에는 들어온 돈이라 "
+                         f"통장 기준으로는 이번 달 {whose}통장에 {won(abs(bank))}이 {verb}.")
         if known_p:
             names = ", ".join(f"{n} {won(a)}" for n, a in known_p)
             if with_bank and not thorough:
@@ -1983,7 +2030,7 @@ def calculate(
                          if amortized_sum else "")
                 whose = "가게 전체 " if share is not None else ""
                 lines.append(f"{names}은 빌린 돈을 갚는 거라 비용에 넣지 않았어요. 통장에서는 나가는 돈이라, "
-                             f"원금까지 빼면 이번 달 {whose}통장에 {won(abs(bank))}이 {verb}.{extra}")
+                             f"원금까지 빼면 이번 달 {whose}통장에 {won(abs(bank))}이 {verb}.{extra}{dtxt}")
             else:
                 lines.append(f"{names}은 빌린 돈을 갚는 거라 손익 비용에 넣지 않았어요.")
         for n, a in principal_rows:
@@ -2000,13 +2047,17 @@ def calculate(
             elif not months:
                 lines.append(f"{n} {won(total)}은 한 번에 낸 돈이라 이번 달 비용에 넣지 않았어요. "
                              f"몇 년 쓰실지 알려 주시면(예: 「{n} 5년」) 달마다 나눠 넣어요.")
-        if with_bank and thorough and (principal_sum or amortized_sum):
+        if with_bank and thorough and (principal_sum or amortized_sum or deferred):
             if amortized_sum and principal_sum:
                 how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더하고(이번 달에 낸 돈이 아니라고 보고) 대출 원금 {won(principal_sum)}을 빼서"
             elif amortized_sum:
                 how = f"한 번에 낸 돈 나눔 {won(amortized_sum)}을 다시 더해(이번 달에 낸 돈이 아니라고 보고)"
-            else:
+            elif principal_sum:
                 how = f"대출 원금 {won(principal_sum)}을 빼서"
+            else:
+                how = ""
+            if deferred:
+                how = f"매출에서 뺀 미리 받은 돈 {won(deferred)}을 더하고 " + how if how else f"매출에서 뺀 미리 받은 돈 {won(deferred)}을 더해"
             whose = "가게 전체 " if share is not None else ""
             lines.append(f"**통장 기준**: 위 계산은 손익 기준이에요. 통장 기준으로는 {how} 이번 달 {whose}통장에 {won(abs(bank))}이 {verb}.")
         if (vat or "").strip() == "포함" and not _is_given("부가세 낼 몫", given_names):
@@ -2160,6 +2211,7 @@ def calculate(
         elif missing_items:
             if mode == "normal" and before < 0:
                 out.append("**빠진 비용이 있으면 실제로는 이보다 더 모자라요.**")
+                out.append(f"혹시 이것도 나가요? {', '.join(missing_items)}")
             elif mode == "normal":
                 out.append("**빠진 비용이 있으면 실제로는 이보다 덜 남아요.**")
                 out.append(f"혹시 이것도 나가요? {', '.join(missing_items)}")
@@ -2274,7 +2326,7 @@ def calculate(
             "one_time": [{"name": n, "total": t, "months": str(m) if m else None} for n, t, m in one_time_rows],
             "amortized_sum": amortized_sum,
             "loan_principal_sum": principal_sum,
-            "bank": before + amortized_sum - principal_sum,
+            "bank": before + amortized_sum - principal_sum + deferred,
             "hold": hold_reason,
             "table": table,
         },
@@ -2370,6 +2422,8 @@ NOTICE_TEXT = {
     "범위 밖": "업종 평균 같은 통계, 대출·투자 상담, 홍보 문구는 어디남나가 하지 않아요. "
              "사장님 지난달 숫자로 남는 돈과 실제 시급을 계산해 드려요.",
     "여러 달": "여러 달 추세는 어디남나가 보지 않아요. 가장 최근 달 숫자로 계산했어요.",
+    "미리 받은 돈": "매출에 몇 달 치를 한꺼번에 받은 회원권·정액권·선납이 섞여 있으면 이번 달에 실제로 남는 돈보다 많아 보여요. "
+               "이번 달 몫을 알려 주시면 그 몫으로 다시 계산해요.",
     "개인정보": "주민등록번호·전화번호·계좌번호는 적지 않아도 계산할 수 있어요.",
 }
 PRICE_HEAD = "가격을 올릴지, 계속할지는 손님과 상권까지 봐야 해서 어디남나가 정해 드리지 않아요."
@@ -2377,7 +2431,7 @@ PRICE_WHATIF = "위 「최저시급만큼 남기려면」에 무엇을 얼마나
 PRICE_MISSING = "결과에서 묻는 숫자를 알려 주시면 최저시급만큼 남기려면 무엇을 얼마나 바꿔야 하는지 계산해 드려요."
 PRICE_NO_NUMBERS = "지난달 매출과 비용, 일한 시간을 알려 주시면 최저시급만큼 남기려면 가격을 몇 % 올려야 하는지 계산해 드려요."
 # 결과 뒤에 붙이는 순서와, 숫자 없이 안내만 할 때의 순서. 「여러 달」은 계산한 뒤에만 붙인다
-ASKED_ORDER = ("여러 달", "가격·폐업", "계산 방법", "세금", "4대보험", "범위 밖", "개인정보")
+ASKED_ORDER = ("여러 달", "미리 받은 돈", "가격·폐업", "계산 방법", "세금", "4대보험", "범위 밖", "개인정보")
 GUIDE_ORDER = ("소개", "숫자 찾기", "한 달 숫자 아님", "다른 기간", "가격·폐업", "계산 방법", "세금", "4대보험", "범위 밖", "개인정보")
 
 
