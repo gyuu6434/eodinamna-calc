@@ -1386,7 +1386,7 @@ def bar_table(sales_won: int, cost_rows: list, extra_rows: list, final_label: st
 
 def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, monthly_rows, h, fam, share_rd,
                        one_time_rows, one_time_none, principal_rows, principal_none, confirmed,
-                       franchise: bool = False) -> tuple[list[str], int, int]:
+                       franchise: bool = False, delivery_fee_names=frozenset()) -> tuple[list[str], int, int]:
     """꼼꼼 점검표. monthly_rows: [(이름, 금액 또는 None)]. 돌려주는 값: (줄, 빈칸 수, 모름 수).
     「다 말했어요」(confirmed)면 빈칸은 없는 것으로 본다."""
     items = list(CHECKLISTS.get(industry or "") or DEFAULT_CHECKLIST)
@@ -1410,8 +1410,10 @@ def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, month
     specific = [it for it in (STAFF_ITEM, "부가세 낼 몫", "종합소득세·건보료·국민연금 낼 몫", TAX_ITEM, FRANCHISE_ITEM) if it in items]
     match_order = specific + [it for it in items if it not in specific]
     for name, amount in monthly_rows:
-        for it in match_order:
-            if _is_given(it, [name.replace(" ", "")]):
+        key = name.replace(" ", "") + (DELIVERY_ITEM.replace(" ", "") if name in delivery_fee_names else "")
+        first = [DELIVERY_ITEM] if DELIVERY_ITEM in items and "수수료" in key and _is_given(DELIVERY_ITEM, [key]) else []
+        for it in first + match_order:
+            if _is_given(it, [key]):
                 assigned[it].append((name, amount))
                 break
         else:
@@ -1877,11 +1879,18 @@ def calculate(
     if share_rd["bad"]:
         reads.append(f"동업 몫을 읽지 못해(「{share_rd['raw']}」) 가게 전체 기준으로 계산했어요. 「내 몫 50%」처럼 알려 주세요.")
 
+    # 배달하는 음식점이 정산금(입금액)에서 이미 빠졌다고 한 「수수료」는 배달앱 수수료로 본다.
+    # 이름을 「수수료」로만 넘겨도 판정 보류나 「혹시 이것도 나가요?」에서 다시 묻지 않게 한다(카드·결제 수수료는 뺀다)
+    deliv_fee_names = frozenset(
+        n for n in deducted_names if industry == "동네 가게·카페·음식점" and delivery and "수수료" in n
+        and not any(w in n for w in ("카드", "결제", "PG", "pg")))
     # 판정 보류: 비용이 없거나 주요 비용이 빠졌거나 금액을 모르거나, 한 번에 낸 돈을 나눌 기간을 모를 때(normal 모드)
     hold_reason = ""
     known_names = [n.replace(" ", "") for n, a in monthly_rows if a is not None] + [
         n.replace(" ", "") for n, total, months in one_time_rows if total is not None and months
         and (_in_group("원가", [n.replace(" ", "")]) or _in_group("재료", [n.replace(" ", "")]))]
+    if deliv_fee_names:
+        known_names.append(DELIVERY_ITEM.replace(" ", ""))
     unknown_names = [n.replace(" ", "") for n in unknown]
     no_costs = mode == "normal" and not is_example and not cash_rows and not unknown
     if mode == "normal" and not is_example and not no_costs:
@@ -1931,7 +1940,8 @@ def calculate(
     if thorough:
         ck_lines, blanks, unknowns_ck = thorough_checklist(
             industry, delivery, staff, vat, sales_won, net_won if sales_won is None else None, monthly_rows, h_ck,
-            (fh, fam_none), share_rd, one_time_rows, one_time_none, principal_rows, principal_none, costs_confirmed, franchise)
+            (fh, fam_none), share_rd, one_time_rows, one_time_none, principal_rows, principal_none, costs_confirmed, franchise,
+            deliv_fee_names)
         parts = ([f"빈칸 {blanks}개"] if blanks else []) + ([f"모름 {unknowns_ck}개"] if unknowns_ck else [])
         hold_reason = f"꼼꼼 점검표에 {'와 '.join(parts)}가 있어 양호·적자 판정은 미뤘어요." if parts else ""
     show_verdict_after = mode == "normal" and not hold_reason
@@ -2039,8 +2049,15 @@ def calculate(
         for n, a in deposit_rows:
             lines.append((f"{n} {won(a)}은" if a is not None else josa(n, "은", "는")) + " 돌려받는 돈이라 비용에 넣지 않았어요.")
         for n, a in owner_rows:
-            lines.append((f"{n} {won(a)}은" if a is not None else josa(n, "은", "는"))
-                         + " 사장님이 가져가는 돈이라 비용에 넣지 않았어요. 위 남는 돈 안에 들어 있어요.")
+            head = f"{n} {won(a)}은" if a is not None else josa(n, "은", "는")
+            if share is None:
+                lines.append(head + " 사장님이 가져가는 돈이라 비용에 넣지 않았어요. 위 남는 돈 안에 들어 있어요.")
+            else:
+                # 동업이면 월급을 몫 안에서 받는지, 몫을 나누기 전에 받는지에 따라 결과가 달라진다(나누기 전 월급 계산은 대회 뒤 후보)
+                over = a - my_before if a is not None and a > my_before else 0
+                lines.append(head + " 사장님이 가져가는 돈이라 비용에 넣지 않았어요. 동업이라 위 계산은 이 월급을 사장님 몫 안에서 받는 것으로 봤어요."
+                             + (f" 월급이 사장님 몫보다 {won(over)} 많아요." if over else "")
+                             + " 몫을 나누기 전에 먼저 받는 월급이면 실제 시급이 달라져요.")
         for n, total, months in one_time_rows:
             if total is None:
                 lines.append(f"{josa(n, '은', '는')} 한 번에 낸 돈인데 금액을 몰라 넣지 않았어요. 금액과 쓸 기간을 알려 주세요(예: 「{n} 3천만 5년」).")
@@ -2119,7 +2136,7 @@ def calculate(
             out.append(f"**말씀하신 남는 돈으로 보면 {whole}지난달 {won(-before)}이 모자라요{pshare}.**")
         else:
             out.append(f"**말씀하신 남는 돈으로 보면 {whole}지난달 {won(before)}이 남아요{pshare}.**")
-        more_rows = [(n, a) for n, a, _ in cash_rows if not (a == 0 and n in deducted_names)]
+        more_rows = [(n, a) for n, a, _ in cash_rows if a != 0]
         if more_rows:
             listed = ", ".join(f"{n} {won(a)}" for n, a in more_rows)
             if net_won < 0:
@@ -2421,7 +2438,7 @@ NOTICE_TEXT = {
              "금액을 알면 이어서 말해 주세요.",
     "범위 밖": "업종 평균 같은 통계, 대출·투자 상담, 홍보 문구는 어디남나가 하지 않아요. "
              "사장님 지난달 숫자로 남는 돈과 실제 시급을 계산해 드려요.",
-    "여러 달": "여러 달 추세는 어디남나가 보지 않아요. 가장 최근 달 숫자로 계산했어요.",
+    "여러 달": "여러 달 추세는 어디남나가 보지 않아요. 가장 최근 달 숫자로 계산했어요. 평소 달처럼 다른 달로 보려면 그 달 숫자만 다시 말해 주세요.",
     "미리 받은 돈": "매출에 몇 달 치를 한꺼번에 받은 회원권·정액권·선납이 섞여 있으면 이번 달에 실제로 남는 돈보다 많아 보여요. "
                "이번 달 몫을 알려 주시면 그 몫으로 다시 계산해요.",
     "개인정보": "주민등록번호·전화번호·계좌번호는 적지 않아도 계산할 수 있어요.",
