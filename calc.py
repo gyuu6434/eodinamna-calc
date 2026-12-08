@@ -1675,6 +1675,7 @@ def calculate(
     principal_sum = 0
     deposit_rows: list = []
     owner_rows: list = []
+    deducted_names: set = set()  # 「이미 빠짐」으로 받은 비용(남는 돈 설명 줄에 0원으로 적지 않는다)
     for i, c in enumerate(costs):
         name = str(c.get("name") or "").strip() or f"기타 {i + 1}"
         kind = kind_of(c)
@@ -1721,11 +1722,19 @@ def calculate(
             continue
         if rd["state"] == "zero":
             cash_rows.append((name, 0, i))
-            monthly_rows.append((name, 0))
+            # 남는 돈에서 이미 뺀 비용은 꼼꼼 점검표에 「0원」 대신 그렇게 적는다
+            monthly_rows.append((name, "남는 돈에서 이미 뺌" if rd["deducted"] and net_won is not None else 0))
             if rd["deducted"]:
-                reads.append(f"{josa(name, '은', '는')} 말씀하신 매출(입금액)에서 이미 빠져 있어 0원으로 봤어요. "
-                             "매출 대비 비율은 이 금액을 뗀 입금액 기준이에요." if sales_won
-                             else f"{josa(name, '은', '는')} 이미 빠져 있어 0원으로 봤어요.")
+                deducted_names.add(name)
+                if net_won is not None:
+                    # 남는 돈과 같이 말한 비용은 그 남는 돈에서 이미 뺀 것으로 보고, 아니면 고쳐 말할 방법을 알려 준다
+                    reads.append(f"{josa(name, '은', '는')} 말씀하신 남는 돈에서 이미 뺀 것으로 봤어요. "
+                                 f"안 뺐다면 「{name} 안 뺐어요」라고 해 주세요.")
+                elif sales_won:
+                    reads.append(f"{josa(name, '은', '는')} 말씀하신 매출(입금액)에서 이미 빠져 있어 0원으로 봤어요. "
+                                 "매출 대비 비율은 이 금액을 뗀 입금액 기준이에요.")
+                else:
+                    reads.append(f"{josa(name, '은', '는')} 이미 빠져 있어 0원으로 봤어요.")
         elif rd["state"] in ("ok", "split"):
             amt = month_amount(rd, name, False)
             cash_rows.append((name, amt, i))
@@ -1794,7 +1803,9 @@ def calculate(
         reads.append("가족 시간은 사장님 일한 시간을 알면 같이 계산해요.")
 
     if mode == "implied":
-        rows_for_cash = [(IMPLIED_COST, max(sales_won - net_won, 0), -2)] + cash_rows
+        # 남는 돈에서 이미 뺀 비용은 「남는 돈을 뺀 나머지 비용」 안에 있으니 표와 막대에 0원 줄로 따로 적지 않는다
+        rows_for_cash = [(IMPLIED_COST, max(sales_won - net_won, 0), -2)] + [
+            r for r in cash_rows if not (r[1] == 0 and r[0] in deducted_names)]
     else:
         rows_for_cash = cash_rows
     cash_sum = sum(a for _, a, _ in rows_for_cash)
@@ -2043,8 +2054,9 @@ def calculate(
             out.append(f"**말씀하신 남는 돈으로 보면 {whole}지난달 {won(-before)}이 모자라요{pshare}.**")
         else:
             out.append(f"**말씀하신 남는 돈으로 보면 {whole}지난달 {won(before)}이 남아요{pshare}.**")
-        if cash_rows:
-            listed = ", ".join(f"{n} {won(a)}" for n, a, _ in cash_rows)
+        more_rows = [(n, a) for n, a, _ in cash_rows if not (a == 0 and n in deducted_names)]
+        if more_rows:
+            listed = ", ".join(f"{n} {won(a)}" for n, a in more_rows)
             if net_won < 0:
                 out.append(f"말씀하신 적자 {won(-net_won)}에 {listed}을 더한 금액이에요.")
             else:
@@ -2322,3 +2334,77 @@ def example(case, detail: bool = False) -> dict:
     res["result_text"] = EXAMPLE_INTRO[key] + "\n\n" + res["result_text"]
     res["example"] = key
     return res
+
+
+# 정해진 안내 문장. 에이전트 지시문이 아니라 서버가 붙여, 같은 질문이면 같은 문장이 나온다(결정로그 22번).
+NOTICE_TEXT = {
+    "소개": "어디남나는 지난달 매출과 비용에 사장님 시간 값까지 넣어 실제로 남는 돈과 사장님 실제 시급을 계산해 드려요. "
+            "지난달 매출과 비용, 또는 한 달에 남는 돈과 일한 시간을 알려 주시거나 「예시로 보여줘」라고 해 보세요.",
+    "숫자 찾기": "지난달 매출은 카드 단말기나 배달앱 정산 내역에서, 재료비·월세·인건비는 통장 출금 내역에서 찾아보세요. "
+               "대략 숫자로 시작해도 돼요.",
+    "한 달 숫자 아님": "어디남나는 한 달 매출과 비용으로 계산해요. 지난달 매출과 비용, 또는 한 달에 남는 돈과 일한 시간을 알려 주세요.",
+    "다른 기간": "지난달 숫자로 계산해요. 지난달 매출이나 남는 돈을 알려 주세요.",
+    "계산 방법": "현금으로 남는 돈은 매출에서 비용을 뺀 돈이에요. 내 시간 값은 일한 시간에 시간당 금액"
+               f"(따로 정하지 않으면 2026년 최저시급 {won(MIN_WAGE_2026)})을 곱한 값이고, "
+               "사장님 실제 시급은 현금으로 남는 돈을 일한 시간으로 나눈 값이에요. "
+               "최저시급은 사장님 시간을 남에게 맡길 때 드는 가장 적은 금액이라 기본값으로 써요. "
+               "숫자를 어떻게 읽었는지는 결과 아래 줄에 적혀 있어요.",
+    "세금": "세금 액수는 어디남나가 계산하지 않아요. 홈택스(국세청 126)나 세무사에게 확인해 보세요. "
+          "낼 몫을 알면 「부가세 낼 몫 60만」처럼 말해 주시면 빼서 계산해요.",
+    "4대보험": "4대보험·퇴직금은 급여명세서나 4대보험 고지서 금액을 보거나, 세무·노무 담당자에게 확인해 보세요. "
+             "금액을 알면 이어서 말해 주세요.",
+    "범위 밖": "업종 평균 같은 통계, 대출·투자 상담, 홍보 문구는 어디남나가 하지 않아요. "
+             "사장님 지난달 숫자로 남는 돈과 실제 시급을 계산해 드려요.",
+    "여러 달": "여러 달 추세는 어디남나가 보지 않아요. 가장 최근 달 숫자로 계산했어요.",
+    "개인정보": "주민등록번호·전화번호·계좌번호는 적지 않아도 계산할 수 있어요.",
+}
+PRICE_HEAD = "가격을 올릴지, 계속할지는 손님과 상권까지 봐야 해서 어디남나가 정해 드리지 않아요."
+PRICE_WHATIF = "위 「최저시급만큼 남기려면」에 무엇을 얼마나 바꿔야 하는지 나와요."
+PRICE_MISSING = "결과에서 묻는 숫자를 알려 주시면 최저시급만큼 남기려면 무엇을 얼마나 바꿔야 하는지 계산해 드려요."
+PRICE_NO_NUMBERS = "지난달 매출과 비용, 일한 시간을 알려 주시면 최저시급만큼 남기려면 가격을 몇 % 올려야 하는지 계산해 드려요."
+# 결과 뒤에 붙이는 순서와, 숫자 없이 안내만 할 때의 순서. 「여러 달」은 계산한 뒤에만 붙인다
+ASKED_ORDER = ("여러 달", "가격·폐업", "계산 방법", "세금", "4대보험", "범위 밖", "개인정보")
+GUIDE_ORDER = ("소개", "숫자 찾기", "한 달 숫자 아님", "다른 기간", "가격·폐업", "계산 방법", "세금", "4대보험", "범위 밖", "개인정보")
+
+
+def _topics(values, order) -> list[str]:
+    got = {str(v).strip() for v in (values or [])}
+    return [t for t in order if t in got]
+
+
+def respond(asked=None, **kw) -> dict:
+    """calculate 결과 뒤에 사장님이 같이 물은 것의 정해진 안내 문장을 붙인다.
+
+    가격·폐업을 물으면 「최저시급만큼 남기려면」이 보이도록 자세한 결과로 계산하고,
+    그 칸이 있는지에 따라 문장을 고른다. 모르는 주제는 붙이지 않는다.
+    """
+    topics = _topics(asked, ASKED_ORDER)
+    if "가격·폐업" in topics:
+        kw["detail"] = True
+    res = calculate(**kw)
+    lines = []
+    for t in topics:
+        if t == "가격·폐업":
+            data = res.get("data") or {}
+            if data.get("what_if"):
+                lines.append(f"{PRICE_HEAD} {PRICE_WHATIF}")
+            elif data.get("real_hourly_wage") is not None:
+                lines.append(PRICE_HEAD)
+            else:
+                lines.append(f"{PRICE_HEAD} {PRICE_MISSING}")
+        else:
+            lines.append(NOTICE_TEXT[t])
+    if lines:
+        res["result_text"] = res["result_text"].rstrip() + "\n\n" + "\n\n".join(lines)
+    res["notices"] = topics
+    return res
+
+
+def guide(topics=None) -> dict:
+    """숫자 없이 묻는 말에 정해진 안내 문장을 돌려준다. 주제가 없거나 모르는 주제뿐이면 소개를 돌려준다."""
+    wanted = {str(v).strip() for v in (topics or [])}
+    if "숫자 찾기" in wanted:
+        wanted.add("소개")  # 얼마 버는지 모르겠다는 말에는 소개 뒤에 숫자 찾는 곳을 붙인다
+    ts = _topics(wanted, GUIDE_ORDER) or ["소개"]
+    lines = [f"{PRICE_HEAD} {PRICE_NO_NUMBERS}" if t == "가격·폐업" else NOTICE_TEXT[t] for t in ts]
+    return {"status": "guide", "topics": ts, "result_text": "\n\n".join(lines)}
