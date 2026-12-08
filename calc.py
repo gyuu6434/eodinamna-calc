@@ -1494,6 +1494,116 @@ def thorough_checklist(industry, delivery, staff, vat, sales_won, net_won, month
     return lines, blanks, unknowns
 
 
+# 원문 대조(하네스). 에이전트가 사장님 말을 칸에 옮기다 빠뜨리거나 바꾼 것을 이번 메시지 원문으로 확인한다.
+# 원문에 근거가 분명할 때만 고치고 결과 글에 밝힌다. 원문은 대조에만 쓰고, 맞은 조각만 인용한다(번호·개인정보는 되풀이하지 않는다).
+# 일한 시간은 원문에서 직접 읽지 않는다(「수 목 8시간」을 평일 5일로 읽는 것처럼 원문 그대로 읽으면 틀릴 수 있어 서버가 다시 묻는다).
+PARTNER_RE = re.compile(r"동업|지분|공동\s*(?:운영|대표|창업)|수익\s*배분")
+PARTNER_NOT_RE = re.compile(r"(?:동업|지분)\S{0,3}\s*(?:아니|아님|없|안\s*해)")
+_ME = r"(?:나|내|저|제)"
+_OTHER = r"(?:친구|동업자|상대|파트너|형|언니|오빠|누나|동생|선배|후배|지인|사촌)"
+_SEP = r"\s*(?:%|프로|퍼센트)?\s*[,/]?\s*(?:이고|고|에)?\s*"
+SHARE_PAIR_RES = [  # (정규식, 사장님 몫 그룹, 상대 몫 그룹)
+    (re.compile(_OTHER + r"\s*(?:는|은|가|이|쪽)?\s*(" + NUM + r")" + _SEP + _ME + r"\s*(?:는|가|쪽)?\s*(" + NUM + r")(?![0-9])"), 2, 1),
+    (re.compile(_ME + r"\s*(?:는|가|쪽)?\s*(" + NUM + r")" + _SEP + _OTHER + r"\s*(?:는|은|가|이|쪽)?\s*(" + NUM + r")(?![0-9])"), 1, 2),
+]
+SHARE_MINE_RE = re.compile(_ME + r"\s*의?\s*(?:지분|몫)\s*(?:은|는|이|가)?\s*(" + NUM + r")\s*(?:%|프로|퍼센트)")
+PERIOD_WORD_RE = re.compile(r"하루|매일|일\s*평균|주|매주|일주일|달|월|분기|반기|년|연간|시즌")
+COUNT_UNITS = r"건|개|잔|명|그릇|판|봉|박스|회|번|콜|팩|병|마리|인분|세트"
+_MSG_PERIOD = r"(하루|매일|일\s*평균|일주일|한\s*주|매주|주)"
+_FILLER = r"(?:\s*(?:매출|평균|에|마다|당|약|대략|보통|은|는|이|가)\s*){0,3}"
+DEDUCT_EVIDENCE_RE = re.compile(r"이미|떼고|떼서|떼인|뗀|빼고|뺀|빠진|빠지고|빠져|차감|공제|제하고|제외하고|정산|입금")
+
+
+def _share_from_message(msg: str):
+    """원문에서 사장님 몫을 하나로 읽을 수 있으면 (my_share 글자, 인용 조각)을 돌려준다."""
+    found = {}
+    for rx, gm, go in SHARE_PAIR_RES:
+        for m in rx.finditer(msg):
+            a, b = Fraction(m.group(gm)), Fraction(m.group(go))
+            if a > 0 and b > 0:
+                v = f"{m.group(gm)}/{Fraction(m.group(gm)) + Fraction(m.group(go))}" if "." not in m.group(0) else f"{dec_str(a / (a + b) * 100)}%"
+                found.setdefault(a / (a + b), (v, m.group(0).strip()))
+    for m in SHARE_MINE_RE.finditer(msg):
+        found.setdefault(Fraction(m.group(1)) / 100, (f"{m.group(1)}%", m.group(0).strip()))
+    if re.search(r"반반|반씩|절반", msg):
+        found.setdefault(Fraction(1, 2), ("절반", re.search(r"반반|반씩|절반", msg).group(0)))
+    found = {k: v for k, v in found.items() if 0 < k < 1}
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
+def _period_fix(value: str, msg: str):
+    """칸 값의 숫자 앞에 원문에는 있던 기간 말(하루·주)이 빠졌으면 (고친 값, 인용 조각, 기간 말)을 돌려준다."""
+    s = str(value or "")
+    if not s.strip() or PERIOD_WORD_RE.search(s):
+        return None
+    for m in re.finditer(r"(?<![0-9.,])([0-9][0-9,]*(?:\.[0-9]+)?)\s*(" + COUNT_UNITS + r"|만\s*원|만|천|원)?", s):
+        num, unit = m.group(1).replace(",", ""), (m.group(2) or "").replace(" ", "")
+        num_rx = r",?".join(re.escape(ch) for ch in num)
+        tail = (r"\s*" + r"\s*".join(map(re.escape, unit))) if unit else ""
+        guard = "" if unit else r"(?!\s*(?:" + COUNT_UNITS + r"|시간|일|주|달|개월|%|프로|퍼센트))"
+        hits = list(re.finditer(_MSG_PERIOD + _FILLER + r"(?<![0-9.,])" + num_rx + tail + r"(?![0-9.,])" + guard, msg))
+        if len(hits) == 1:
+            p = re.sub(r"\s+", "", hits[0].group(1))
+            p = "하루" if p in ("하루", "매일", "일평균") else "주"
+            return s[:m.start()] + f"{p} " + s[m.start():], hits[0].group(0).strip(), p
+    return None
+
+
+def cross_check(message, sales, costs, my_share, net_profit):
+    """원문 대조. (sales, costs, my_share, net_profit, 밝힐 줄)을 돌려준다. 원문이 없으면 그대로 돌려준다."""
+    msg = str(message or "")
+    if not msg.strip():
+        return sales, costs, my_share, net_profit, []
+    lines: list[str] = []
+    costs = [dict(c) for c in costs]
+    # 1) 동업 몫: 원문에 동업·지분이 있는데 몫 칸이 비었거나 「6:4」처럼 앞뒤를 짐작해야 하면 원문 조각으로 정한다
+    if PARTNER_RE.search(msg) and not PARTNER_NOT_RE.search(msg):
+        cur = read_share(my_share)
+        got = _share_from_message(msg)
+        if cur["share"] is None and not cur["none"]:
+            if got:
+                my_share = got[0]
+                lines.append(f"원문 「{got[1]}」에 따라 사장님 몫을 {read_share(got[0])['desc']}로 보고 계산했어요. 다르면 「내 몫 40%」처럼 알려 주세요.")
+            else:
+                lines.append("동업이라고 하셨는데 사장님 몫(지분)을 읽지 못해 가게 전체 기준으로 계산했어요. 「내 몫 40%」처럼 알려 주시면 사장님 몫으로 다시 계산해요.")
+        elif cur["front"] and got and read_share(got[0])["share"] != cur["share"]:
+            my_share = got[0]
+            lines.append(f"원문 「{got[1]}」대로 사장님 몫을 {read_share(got[0])['desc']}로 보고 계산했어요. 다르면 「내 몫 40%」처럼 알려 주세요.")
+    # 2) 기간 말: 원문 「하루 평균 40건」이 칸에 「40건」으로만 들어왔으면 하루를 붙인다(매출, 남는 돈, 비용 금액)
+    fx = _period_fix(sales, msg)
+    if fx:
+        sales = fx[0]
+        lines.append(f"원문 「{fx[1]}」대로 매출을 {fx[2]} 금액으로 보고 계산했어요.")
+    fx = _period_fix(net_profit, msg)
+    if fx:
+        net_profit = fx[0]
+        lines.append(f"원문 「{fx[1]}」대로 남는 돈을 {fx[2]} 금액으로 보고 계산했어요.")
+    for c in costs:
+        fx = _period_fix(c.get("amount"), msg)
+        if fx:
+            c["amount"] = fx[0]
+            nm = str(c.get("name") or "비용").strip()
+            lines.append(f"원문 「{fx[1]}」대로 {josa(nm, '을', '를')} {fx[2]} 기준으로 계산했어요.")
+    # 3) 이미 빠짐: 매출로 계산할 때, 원문에 떼였다·빠졌다·정산·입금이라는 말이 없고 금액(비율 아님)을 말한 비용은 그 금액으로 넣는다
+    if not str(net_profit or "").strip() and not DEDUCT_EVIDENCE_RE.search(msg):
+        flat = re.sub(r"\s+", "", msg)
+        for c in costs:
+            amt, name = str(c.get("amount") or ""), str(c.get("name") or "").strip()
+            if not name or not DEDUCTED_RE.search(amt) or re.sub(r"\s+", "", name) not in flat:
+                continue
+            rest = DEDUCTED_RE.sub(" ", amt).strip()
+            if not re.search(r"[0-9]", rest):
+                name_rx = r"\s*".join(map(re.escape, re.sub(r"\s+", "", name)))
+                m = re.search(name_rx + r"\s*(?:은|는|이|가|도)?\s*([0-9][0-9,]*(?:\.[0-9]+)?\s*(?:만\s*원|만|천|원)?)(?![0-9.,]|\s*(?:%|프로|퍼센트))", msg)
+                rest = m.group(1).strip() if m else ""
+            if re.search(r"%|프로|퍼센트|의", rest):
+                continue  # 「매출의 12%」처럼 비율로 말한 수수료는 에이전트가 정한 대로 둔다
+            if rest:
+                c["amount"] = rest
+                lines.append(f"{josa(name, '은', '는')} 원문에 이미 빠졌다는 말이 없어 말씀하신 금액을 비용으로 넣었어요. 이미 빠졌다면 「{name} 이미 빠졌어요」라고 해 주세요.")
+    return sales, costs, my_share, net_profit, lines
+
+
 def calculate(
     business_type,
     sales,
@@ -1509,6 +1619,7 @@ def calculate(
     my_share=None,
     family_hours=None,
     thorough: bool = False,
+    message=None,
 ) -> dict:
     """손익, 실제 시급, 역산을 계산해 결과 글(result_text)과 숫자(data)를 돌려준다.
 
@@ -1519,8 +1630,10 @@ def calculate(
     owner_pay(사장님이 가져가는 돈, 넣지 않음).
     my_share: 동업일 때 사장님 몫. family_hours: 가족이 월급 없이 일한 시간.
     thorough: 꼼꼼 점검(순이익 항목 점검표, 손익·통장 기준, 매출이 어디로 가는지 막대, 원인·역산).
+    message: 사장님이 이번에 보낸 말 원문. 있으면 칸 값과 대조한다(cross_check).
     """
     costs = [c or {} for c in (costs or [])]
+    sales, costs, my_share, net_profit, check_lines = cross_check(message, sales, costs, my_share, net_profit)
     if is_example:
         thorough = False
 
@@ -1535,7 +1648,7 @@ def calculate(
     delivery = any(w in (business_type or "") for w in DELIVERY_WORDS) or any(
         any(w in n for w in DELIVERY_WORDS) for n in cost_names_all)
     notes: list[str] = []  # 「약」 안내(자세히에서만)
-    reads: list[str] = []  # 숫자를 어떻게 읽었는지(짧은 답에도)
+    reads: list[str] = list(check_lines)  # 숫자를 어떻게 읽었는지(짧은 답에도). 원문 대조로 고친 것을 맨 앞에 둔다
     man_items: list[str] = []
     mixed_items: list[str] = []  # 매출은 원 단위인데 「만」 없이 적은 작은 비용을 만 원으로 읽은 것
 
