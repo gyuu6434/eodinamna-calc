@@ -160,6 +160,10 @@ THOROUGH_OFFER = "세금·보험·대출 원금·한 번에 낸 돈까지 항목
 DEDUCTED_WORDS = ("이미빠", "이미뺀", "이미뺐", "이미떼", "이미뗀", "이미차감", "이미반영", "이미공제", "자동으로빠", "정산때빠",
                   "떼고들어", "빠지고들어", "빼고들어", "떼고입금", "빠지고입금", "정산에포함", "이미포함", "빠져서들어", "정산에서빠",
                   "빠져서입금", "빠진채로들어", "빠진금액")
+DEDUCTED_RE = re.compile("|".join(r"\s*".join(map(re.escape, w)) + "[가-힣]*" for w in DEDUCTED_WORDS))
+# 정산금(입금액)에서 빠질 수 있는 비용 이름. 매출로 계산할 때 이 말이 없는 비용의 「이미 빠짐」은 남는 돈을 말하던 때의 표시로 본다
+SETTLEMENT_WORDS = ("수수료", "정산", "플랫폼", "배달", "배민", "쿠팡", "요기요", "광고", "결제", "카드", "중개", "마켓", "스토어",
+                    "쿠폰", "할인", "포인트", "반품", "PG")
 HOURS_DAY_MAX = 16  # 하루 이보다 길게 일했다고 하면 사장님이 직접 일한 시간인지 확인을 부탁한다(판단 기준, 통계 아님)
 SHORT_HOURS = 40  # 한 달 이보다 짧게 일했다고 하면 매장 밖에서 쓴 시간도 넣었는지 확인을 부탁한다(판단 기준, 통계 아님)
 WAGE_HIGH_TIMES = 10  # 실제 시급이 최저시급의 이 배수를 넘으면 숫자에 0이 더 붙거나 빠지지 않았는지 확인을 부탁한다
@@ -1690,6 +1694,16 @@ def calculate(
             # 「알바 2명」처럼 이름에 사람 수가 있고 금액은 한 사람 단가 × 시간이면 사람 수를 곱한다
             n_ = int(mh.group(1))
             rd = dict(rd, amount=rd["amount"] * n_, how=rd["how"].split(" = ")[0] + f" × {n_}명")
+        if rd["deducted"] and net_won is None and not any(w in name for w in SETTLEMENT_WORDS):
+            # 매출로 계산하는데 월세·재료비처럼 입금액에서 빠질 수 없는 비용이 「이미 빠짐」이면, 남는 돈을 말하던 때의 표시가
+            # 남은 것이다. 말없이 0원으로 보고 판정을 내지 않도록 같이 적힌 금액으로 넣고, 금액이 없으면 금액 모름으로 본다
+            rest = DEDUCTED_RE.sub(" ", str(c.get("amount") or "")).strip()
+            rd2 = read_amount(rest, "high") if rest else None
+            if rd2 is not None and rd2["state"] in ("ok", "split"):
+                rd = rd2
+                reads.append(f"{josa(name, '은', '는')} 매출로 계산할 때는 이미 빠진 돈이 아니라서 비용에 넣었어요.")
+            else:
+                rd = read_amount("모름", "high")
         if kind == "one_time":
             if rd["state"] == "zero":
                 one_time_none = True
@@ -2382,6 +2396,8 @@ def respond(asked=None, **kw) -> dict:
     if "가격·폐업" in topics:
         kw["detail"] = True
     res = calculate(**kw)
+    if res.get("status") in ("need_input", "check_input"):
+        topics = [t for t in topics if t != "여러 달"]  # 계산하지 못했으면 「가장 최근 달 숫자로 계산했어요」를 붙이지 않는다
     lines = []
     for t in topics:
         if t == "가격·폐업":

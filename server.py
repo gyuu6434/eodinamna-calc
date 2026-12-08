@@ -35,9 +35,9 @@ class Cost(BaseModel):
     name: Annotated[str, Field(description="비용 이름. 사장님이 쓴 말 그대로의 글자. 예: 식재료, 월세, 광고비")]
     amount: Annotated[
         str,
-        Field(description="금액. 사장님이 쓴 표기 그대로의 글자. 예: 420, 420만, 4,200,000, 오백, 300~350, 매출의 40%, 주 90만, 분기 1200, 반기 150, "
+        Field(description="금액. 사장님이 쓴 표기 그대로의 글자. 예: 420, 420만, 4,200,000, 오백, 300~350, 매출의 40%, 주 90만, 1년 120, 분기 1200, 반기 150, "
                           "재료 300 + 200, 130 빼기 40(지원금을 뺀 비용), 건당 3300원 880건, 시급 11000 하루 9시간 주7일, 1인당 250 3명, "
-                          "배달앱 매출 600의 15%(일부 매출에 붙는 비율), 0, 모름, 이미 빠짐(매출로 말한 입금액이나 말한 남는 돈에서 이미 빠진 비용)"),
+                          "배달앱 매출 600의 15%(일부 매출에 붙는 비율), 0, 모름, 이미 빠짐, 100 이미 빠짐(매출로 말한 입금액이나 말한 남는 돈에서 이미 빠진 비용)"),
     ]
     kind: Annotated[
         Literal["monthly", "one_time", "loan_principal", "deposit", "owner_pay"],
@@ -76,7 +76,7 @@ def calculate_profit(
     hourly_rate: Annotated[str, Field(description="사장님이 정한 시간당 금액. 말하지 않았으면 빈 글자이고, 그때는 2026년 최저시급으로 계산해요.")] = "",
     time_value_total: Annotated[str, Field(description="사장님이 직접 말한 시간 값 합계 금액. 없으면 빈 글자.")] = "",
     vat: Annotated[str, Field(description="매출의 부가세 포함 여부: 포함, 별도, 모름")] = "모름",
-    detail: Annotated[bool, Field(description="자세한 결과(원인, 역산, 점검, 항목 표, 가정 안내)를 함께 담을지 여부. 사장님이 「자세히」, 「표」, 「왜」, 「어떻게 하면」처럼 요청한 경우 true. 기본 false.")] = False,
+    detail: Annotated[bool, Field(description="자세한 결과(원인, 역산, 점검, 항목 표, 가정 안내)를 함께 담을지 여부. 사장님이 「자세히」, 「표」, 「왜 이렇게 적게 남아요」, 「어떻게 하면 더 남아요」처럼 요청한 경우 true. 기본 false.")] = False,
     costs_confirmed: Annotated[bool, Field(description="사장님이 「다 말했어요」, 「그게 다예요」, 「더 없어요」처럼 비용을 다 말했다고 한 경우 true이고, 이때는 빠진 비용 질문을 생략해요. 기본 false.")] = False,
     net_profit: Annotated[str, Field(description="사장님이 「남아요」, 「순수익」, 「가져가요」처럼 직접 말한 한 달 남는 돈. 표기 그대로의 글자. 예: 150, 월평균 150, 300-400만원, 적자 200, 마이너스 200, 마진 30%. 이때 costs는 그 남는 돈에서 더 뺄 비용이고, 남는 돈에서 이미 뺀 비용은 amount가 「이미 빠짐」이에요. 없으면 빈 글자.")] = "",
     my_share: Annotated[str, Field(description="동업일 때 사장님 몫. 표기 그대로의 글자. 예: 5:5, 6대4, 40%, 절반. 동업이 아니면 빈 글자이고, 사장님이 동업이 아니라고 했으면 없음.")] = "",
@@ -114,7 +114,7 @@ def calculate_profit(
     title="가상 예시 계산",
     description=(
         "가상 예시(카페, 온라인, 강의) 하나를 계산해 결과 글을 돌려줘요. 통계가 아닌 가상 숫자이고, 기본은 카페예요. "
-        "사장님이 「예시로 보여줘」, 「예시」, 「샘플」처럼 예시를 원하거나, 숫자 없이 무엇을 하는지 물을 때 쓰는 도구예요."
+        "사장님이 「예시로 보여줘」, 「예시」, 「샘플」처럼 예시를 원할 때 쓰는 도구예요."
     ),
     annotations=READ_ONLY,
 )
